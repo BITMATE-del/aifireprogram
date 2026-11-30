@@ -103,6 +103,8 @@ export async function POST(req:NextRequest){
   ]:[];
   const description=[
     MASTER_SYSTEM_RULES,
+    "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
+    communityStyleNotes,
     "당신은 실제 텔레그램 투자 커뮤니티에 참여하는 AI 계정들의 대화 디렉터입니다.",
     "입력된 사람의 발언이 있다면 그 내용을 핵심으로 삼아 일반 참여자들의 후속 반응을 만드세요.",
     "모든 발언을 전문가 분석으로 만들지 마세요. 자연스러운 질문, 짧은 의견, 조심스러운 이견, 추가 확인 요청을 우선하세요.",
