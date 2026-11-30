@@ -405,7 +405,8 @@ check("repeating similar endings and formal -습니다 style are guarded",()=>{
  assert.equal(voice.endingRegister("실적을 확인했습니다."),"formal");
  assert.equal(voice.endingRegister("다시 지켜보겠습니다."),"formal");
  assert.equal(voice.endingRegister("좀 다르게 보이네요."),"casual_politely");
- assert.equal(voice.voiceCollision("이 부분도 확인했습니다.",["확인해 보겠습니다.","그렇습니다.","잠시 보죠"]).reason,"FORMAL_REGISTER_OVERUSED");
+ assert.equal(voice.voiceCollision("이 부분도 확인했습니다.",["확인해 보겠습니다.","그렇습니다.","참고했습니다.","잠시 보죠"]).reason,"FORMAL_REGISTER_OVERUSED");
+ assert.equal(voice.voiceCollision("이 부분도 확인했습니다.",["확인해 보겠습니다.","그렇습니다.","잠시 보죠"]).reason,"");
  assert.equal(voice.voiceCollision("이것도 기다려야겠네요",["글쎄요 기다려야겠네요","수급 확인해야겠네요","참고해야겠네요"]).collision,true);
  assert.equal(voice.voiceCollision("정확히 어떤 실적을 말씀하시는 건가요?",["수급 확인해야겠네요","참고해야겠네요"]).collision,false);
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
@@ -469,4 +470,32 @@ check("operator can diagnose follow-up disabled or one-turn max and set bounded 
  assert.ok(panel.includes("maxReplies<2"));
  assert.ok(bridge.includes("latestDecision:decision.rows[0]||null"));
  assert.ok(bridge.includes("conversationSettings:normalizeConversationSettings(last.conversation_settings)"));
+});
+
+const chatPresentationSrc=fs.readFileSync(path.join(__dirname,"..","lib","chat-presentation.ts"),"utf8");
+const chatPresentationJs=ts.transpileModule(chatPresentationSrc,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const chatPresentation={};vm.runInNewContext(chatPresentationJs,{exports:chatPresentation,module:{exports:chatPresentation}});
+check("natural Telegram member chat strips only artificial terminal periods",()=>{
+ assert.equal(chatPresentation.normalizeChatReply("오늘 하루 고생 많으셨어요.","member"),"오늘 하루 고생 많으셨어요");
+ assert.equal(chatPresentation.normalizeChatReply("그 부분은 아직 모르겠어요. 좀 더 볼게요.","member"),"그 부분은 아직 모르겠어요. 좀 더 볼게요");
+ assert.equal(chatPresentation.normalizeChatReply("이번 3.5%는 어떻게 보세요?","member"),"이번 3.5%는 어떻게 보세요?");
+ assert.equal(chatPresentation.normalizeChatReply("네... ㅎㅎ","member"),"네... ㅎㅎ");
+ assert.equal(chatPresentation.normalizeChatReply("감사합니다!\n내일 뵈어요.","member"),"감사합니다!\n내일 뵈어요");
+ assert.equal(chatPresentation.normalizeChatReply("오늘 설명 감사합니다.","expert"),"오늘 설명 감사합니다.");
+ assert.equal(chatPresentation.normalizeChatReply("장중 3.5% 상승. 이건 좀 더 봐야겠어요.","member"),"장중 3.5% 상승. 이건 좀 더 봐야겠어요");
+});
+const chatMomentsSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-moment.ts"),"utf8");
+const chatMomentsJS=ts.transpileModule(chatMomentsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const chatMoments={};vm.runInNewContext(chatMomentsJS,{exports:chatMoments,module:{exports:chatMoments}});
+check("natural style switches with actual social situation, not identical praise",()=>{
+ assert.equal(chatMoments.classifyChatMoment("오늘은 여기까지 마무리하겠습니다"),"FAREWELL");
+ assert.equal(chatMoments.classifyChatMoment("오늘 수고하셨습니다"),"APPRECIATION");
+ assert.equal(chatMoments.classifyChatMoment("주가가 더 오를까요?"),"QUESTION");
+ assert.equal(chatMoments.classifyChatMoment("삼성전자 차트와 거래량"),"MARKET_REACTION");
+ assert.ok(chatMoments.chatMomentPrompt("FAREWELL").includes("모든 계정"));
+ assert.ok(chatMoments.chatMomentPrompt("CASUAL").includes("일상"));
+ const route=fs.readFileSync(path.join(__dirname,"..","app/api/discussion/route.ts"),"utf8");
+ assert.ok(route.includes("const chatMoment=classifyChatMoment("));
+ assert.ok(route.includes("followupRelation:parsed.followupRelation,flowPlan,dialogueDirective,chatMoment,socialStyle"));
+ assert.ok(route.includes("recentMessages:history.slice(-5),chatMoment,socialStyle"));
 });
