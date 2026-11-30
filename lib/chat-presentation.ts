@@ -29,8 +29,8 @@ export function normalizeChatReply(input:string,role:ChatPresentationRole):strin
  if(!text)return "";
  // Preserve user/model-authored paragraphs; introduce a break only for an
  // otherwise unbroken long analysis with a natural sentence boundary.
- if(!text.includes("\n")&&text.length>(role==="expert"?175:125)){
-  const upper=role==="expert"?135:95;
+ if(!text.includes("\n")&&text.length>(role==="expert"?140:125)){
+  const upper=role==="expert"?95:95;
   const candidates=[...text.matchAll(/(?:[.!?。]|습니다\.|네요\.|죠\.)\s+/g)]
    .map(x=>x.index!+x[0].length).filter(x=>x>=45&&x<=text.length-35);
   const selected=candidates.sort((a,b)=>Math.abs(a-upper)-Math.abs(b-upper))[0];
