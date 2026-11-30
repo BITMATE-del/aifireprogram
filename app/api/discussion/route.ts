@@ -106,7 +106,11 @@ export async function POST(req:NextRequest){
   if(!key)return NextResponse.json({error:overBudgetMessage||"활동 계정에서 사용 가능한 OpenAI API 키를 찾을 수 없습니다. 계정별 또는 공통 API 설정을 확인하세요.",code:"AI_CREDENTIAL_UNAVAILABLE"},{status:503});
   const speakers=people.filter(p=>p.participationRole!=="observer");
   if(!speakers.length)return NextResponse.json({error:"이 그룹의 모든 AI 계정이 관망 모드입니다. 최소 한 계정의 역할을 일반 참여자 또는 전문가로 변경하세요.",code:"NO_ACTIVE_SPEAKER"},{status:400});
-  const dialogueAnalysis=analyzeDialogue(human||topic,history,false);
+  // Previously sent AI messages remain in the chat timeline for natural
+  // follow-up, but cannot be counted as real members talking to one another.
+  const aiSpeakerIds=new Set(people.map(p=>p.accountId).filter(Boolean));
+  const realHumanHistory=history.filter(h=>!aiSpeakerIds.has(h.speaker));
+  const dialogueAnalysis=analyzeDialogue(human||topic,realHumanHistory,false);
   const flowPlan=planConversationFlow({root:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,followUp});
   const flowRules=flowInstructions(flowPlan);
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
