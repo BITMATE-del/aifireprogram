@@ -10,6 +10,7 @@ import {GROUP_CHAT_STYLE_RULES,normalizeChatReply} from "../../../lib/chat-prese
 import {RECEIVER_VOICE_RULES,isPresenterVoiceForMember} from "../../../lib/receiver-voice";
 import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} from "../../../lib/followup-dialogue";
 import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
+import {planConversationFlow,flowInstructions} from "../../../lib/conversation-flow-planner";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -100,6 +101,8 @@ export async function POST(req:NextRequest){
   const speakers=people.filter(p=>p.participationRole!=="observer");
   if(!speakers.length)return NextResponse.json({error:"이 그룹의 모든 AI 계정이 관망 모드입니다. 최소 한 계정의 역할을 일반 참여자 또는 전문가로 변경하세요.",code:"NO_ACTIVE_SPEAKER"},{status:400});
   const dialogueAnalysis=analyzeDialogue(human||topic,history,false);
+  const flowPlan=planConversationFlow({root:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,followUp});
+  const flowRules=flowInstructions(flowPlan);
   const dialogueEngineRules=buildTelegramDialogueInstructions(dialogueAnalysis);
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
     participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
@@ -148,6 +151,8 @@ export async function POST(req:NextRequest){
     RECEIVER_VOICE_RULES,
     "대화 컨텍스트를 반영한 기본 엔진 규칙:",
     dialogueEngineRules,
+    "이전 엔진을 유지하면서 추가한 대화 흐름 판단 규칙:",
+    flowRules,
     "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
     communityStyleNotes,
     `현재 운영 설정: 참여 계정 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명, 반응 예민도 ${runtimeSettings.sensitivityLevel}/10, 정보 가치 기준 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점. 최소 인원은 강제가 아닙니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
@@ -181,7 +186,7 @@ export async function POST(req:NextRequest){
       response_format:{type:"json_object"},
       temperature:0.7,
       max_tokens:1200,
-      messages:[{role:"system",content:description},{role:"user",content:JSON.stringify({topic,humanMessage:human,dialogueAnalysis,isDirectQuestion,personas:roster,history,directorMode,followUp,conversationStep,lastAiTurn:followUp?input?.lastAiTurn:null,
+      messages:[{role:"system",content:description},{role:"user",content:JSON.stringify({topic,humanMessage:human,dialogueAnalysis,flowPlan,isDirectQuestion,personas:roster,history,directorMode,followUp,conversationStep,lastAiTurn:followUp?input?.lastAiTurn:null,
         groupMemory:str(input?.groupMemory,600),communityStyleNotes,
         accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         marketData:"실시간 시세 미연동"})}]
@@ -224,7 +229,7 @@ export async function POST(req:NextRequest){
       temperature:0.55,max_tokens:450,
       messages:[{role:"system",content:description+"\\n[적극 반응 모드 재검토] 앞선 판단이 silent였습니다. 구체적인 시장 브리핑에서는 새 데이터나 허위 투자 경험을 만들지 않고도 다른 판단 기준이나 위험 요인을 짧게 덧붙일 수 있는지 다시 확인하세요. 말할 가치가 있는 경우에만 제공된 P번호 중 하나를 골라 한두 문장으로 답하세요. 중복, 수익 보장, 가짜 사실, 의미 없는 공감은 금지합니다. 이미 사람의 대화가 충분하거나 새로운 관점이 없으면 여전히 silent를 선택하세요. JSON decision,relevanceScore,reason,turns 한 개만 반환합니다."},
        {role:"user",content:JSON.stringify({
-        topic,humanMessage:human,dialogueAnalysis,personas:roster,history,
+        topic,humanMessage:human,dialogueAnalysis,flowPlan,personas:roster,history,
         groupMemory:str(input?.groupMemory,600),accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         followUp:false,marketData:"실시간 시세 미연동",
         request:"새로운 사실을 발명하지 않으면서 제공된 브리핑에 구체적인 보완 의견이 있는가? 있다면 적합한 AI 계정 하나의 의견을 선택하세요."
