@@ -7,7 +7,7 @@ import {ConversationSettings} from "../lib/conversation-settings";
 type InboxMessage={id:string;chat_id:string;message_id:string;sender_name:string;body:string;observed_at:string};
 type Outgoing={id:string;account_id:string;body:string;status:string;last_error:string|null};
 type DirectorDecision={type:string|null;reason:string|null;accounts:string[]|null;status:string;completed_at:string|null;claimed_at:string};
-type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
+type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;lastDecisionStatus:string|null;lastDecisionAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
 const pollLabels:Record<string,string>={
  no_online_account:"활동 가능한 온라인 AI 계정이 없습니다. 계정 상태·그룹 배정을 확인하세요.",
  no_personas:"대화에 사용할 개별 프롬프트/페르소나가 없습니다. 계정별 설정과 그룹 배정을 확인하세요.",
@@ -104,8 +104,12 @@ export default function GroupLiveInbox({groupId}:{groupId:string}){
   <ConversationSettingsPanel chatId={groupId} settings={runtime?.settings} onSaved={()=>refresh(false)}/>
   <div className="nxAutoNotice" role="status" style={{marginTop:12}}>
    <strong>중앙 디렉터 최근 실행 상태</strong>
-   <p style={{margin:"6px 0"}}>{runtime?.lastPollStatus?pollLabels[runtime.lastPollStatus]||runtime.lastPollStatus:"아직 기록된 대화 판단 요청이 없습니다."}</p>
-   <small>{runtime?.lastPollAt?"마지막 판단: "+new Date(runtime.lastPollAt).toLocaleString("ko-KR"):""}</small>
+   <p style={{margin:"6px 0"}}><strong>현재:</strong> {runtime?.lastPollStatus?pollLabels[runtime.lastPollStatus]||runtime.lastPollStatus:"아직 기록된 대화 판단 요청이 없습니다."}</p>
+   <small>{runtime?.lastPollAt?"최근 확인: "+new Date(runtime.lastPollAt).toLocaleString("ko-KR"):""}</small>
+   {runtime?.lastDecisionStatus&&<div style={{marginTop:8,paddingTop:8,borderTop:"1px solid rgba(0,0,0,.1)"}}>
+    <strong>마지막 실제 판단:</strong> {pollLabels[runtime.lastDecisionStatus]||runtime.lastDecisionStatus}
+    <div><small>{runtime.lastDecisionAt?new Date(runtime.lastDecisionAt).toLocaleString("ko-KR"):""}</small></div>
+   </div>}
   </div>
   {runtime?.lastError&&<div className="nxAutoError" role="alert">최근 AI 처리 오류: {runtime.lastError}</div>}
   {notice&&<div className="nxAutoNotice" role="status">{notice}</div>}
