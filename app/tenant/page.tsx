@@ -11,7 +11,8 @@ type State={accounts:Account[];groups:Group[];people:Persona[];assignments:{acco
 type Credential={accountId:string;status:{telegramApiId:boolean;telegramApiHash:boolean;telegramSession:boolean;openaiApiKey:boolean}};
 type Discovery={accountId:string;chatId:string;title:string};
 type GroupStatus={id:string;status:{enabled:boolean;disclosureConfirmed:boolean;settings:{maxReplies:number;minReplies:number;sensitivityLevel:number;allowFollowups:boolean;timingMode:string;autoMinSeconds:number;autoMaxSeconds:number;fixedDelaySeconds:number;observeSeconds:number;expirySeconds:number;groupCooldownSeconds:number}}};
-type TenantData={license:{label:string;expiresAt:string;maxAccounts:number};state:State;version:number;discovered:Discovery[];credentials:Credential[];groupStatuses:GroupStatus[]};
+type Activity={messages:{sender_name:string;body:string;observed_at:string}[];decisions:{turn_step:number;decision:string;reason:string;created_at:string}[];outbox:{account_id:string;body:string;status:string;created_at:string}[]};
+type TenantData={activity:Activity;license:{label:string;expiresAt:string;maxAccounts:number};state:State;version:number;discovered:Discovery[];credentials:Credential[];groupStatuses:GroupStatus[]};
 const panel:CSSProperties={background:"white",border:"1px solid #dce5e1",borderRadius:15,padding:20,marginTop:16};
 const field:React.CSSProperties={display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,border:"1px solid #cbd9d3",borderRadius:8,font:"inherit"};
 const button:React.CSSProperties={padding:"10px 15px",borderRadius:9,cursor:"pointer",background:"white",border:"1px solid #bcd2c7",fontWeight:600};
@@ -24,8 +25,9 @@ export default function TenantPage(){
  const [persona,setPersona]=useState({name:"",role:"일반 참여",style:"",interests:"",frequency:"balanced",prompt:""});
  const [master,setMaster]=useState("");
  const [disclosure,setDisclosure]=useState(false);
- async function refresh(){
-  const r=await fetch("/api/tenant-engine",{cache:"no-store"});const j=await r.json();
+ const [sensitivity,setSensitivity]=useState(3),[maxReplies,setMaxReplies]=useState(3),[followups,setFollowups]=useState(true);
+ async function refresh(chat=groupId){
+  const r=await fetch("/api/tenant-engine"+(chat?"?chatId="+encodeURIComponent(chat):""),{cache:"no-store"});const j=await r.json();
   if(!r.ok)throw Error(j.error||"조회 실패");
   setData(j);
   if(!selected&&j.state.accounts.length)setSelected(j.state.accounts[0].id);
@@ -44,6 +46,10 @@ export default function TenantPage(){
  },[selected,data?.version]);
  const credential=data?.credentials.find(x=>x.accountId===selected)?.status;
  const groupStatus=data?.groupStatuses.find(x=>x.id===groupId)?.status;
+ useEffect(()=>{
+  const cfg=data?.groupStatuses.find(x=>x.id===groupId)?.status?.settings;
+  if(cfg){setSensitivity(cfg.sensitivityLevel);setMaxReplies(cfg.maxReplies);setFollowups(cfg.allowFollowups)}
+ },[groupId,data?.version]);
  async function act(payload:Record<string,unknown>){
   setBusy(true);setError("");setNotice("");
   try{
@@ -128,7 +134,7 @@ export default function TenantPage(){
    {tab==="operation"&&<>
     <section style={panel}>
      <h2 style={{fontSize:19}}><Activity size={19} style={{verticalAlign:"middle"}}/> 그룹 자동 대화 운영</h2>
-     <label>그룹 선택<select style={field} value={groupId} onChange={e=>setGroupId(e.target.value)}>
+     <label>그룹 선택<select style={field} value={groupId} onChange={e=>{setGroupId(e.target.value);void refresh(e.target.value).catch(x=>setError(String(x)))}}>
       {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
      {groupStatus&&<div style={{marginTop:16}}>
       <p><b>작동 상태:</b> {groupStatus.enabled?"작동 중":"정지"} · <b>최대 발언:</b> {groupStatus.settings.maxReplies}회 · <b>예민도:</b> {groupStatus.settings.sensitivityLevel}/10</p>
@@ -141,9 +147,37 @@ export default function TenantPage(){
        onClick={()=>void act({action:"start",chatId:groupId,enabled:!groupStatus.enabled,disclosureConfirmed:groupStatus.disclosureConfirmed||disclosure})}>{groupStatus.enabled?"작동 정지":"작동 시작"}</button>
       <button style={{...button,marginLeft:10}} disabled={busy}
        onClick={()=>void act({action:"settings",chatId:groupId,settings:{...groupStatus.settings,maxReplies:3,allowFollowups:true,sensitivityLevel:3}})}>티키타카 추천 설정 (최대 3회)</button>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,marginTop:20}}>
+       <label>반응 예민도 (1 적극 ~ 10 관망)<input type="number" style={field} min={1} max={10} value={sensitivity} onChange={e=>setSensitivity(Number(e.target.value))}/></label>
+       <label>한 세션 최대 AI 발언 횟수<input type="number" style={field} min={1} max={8} value={maxReplies} onChange={e=>setMaxReplies(Number(e.target.value))}/></label>
+      </div>
+      <label style={{display:"flex",alignItems:"center",gap:8,marginTop:12}}><input type="checkbox" checked={followups} onChange={e=>setFollowups(e.target.checked)}/> 다른 AI가 직전 의견에 호응하거나 되묻는 후속 대화 허용</label>
+      <button style={{...button,marginTop:12}} disabled={busy||sensitivity<1||sensitivity>10||maxReplies<1||maxReplies>8}
+       onClick={()=>void act({action:"settings",chatId:groupId,settings:{...groupStatus.settings,
+        maxReplies,sensitivityLevel:sensitivity,allowFollowups:followups,minReplies:Math.min(groupStatus.settings.minReplies,maxReplies)}})}>이 그룹 대화 설정 저장</button>
      </div>}
      {!groups.length&&<p style={{color:"#64786b"}}>그룹 배정부터 진행하세요.</p>}
     </section>
+    {groupId&&data.activity&&<section style={panel}>
+     <h2 style={{fontSize:19}}>최근 텔레그램 대화 및 AI 판단</h2>
+     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18}}>
+      <div><h3 style={{fontSize:15}}>수신된 실제 그룹 메시지</h3>
+       {data.activity.messages?.slice(-10).map((m,i)=><div key={i} style={{borderBottom:"1px solid #edf1ef",padding:"9px 0"}}>
+        <strong>{m.sender_name}</strong><div style={{fontSize:13,whiteSpace:"pre-wrap"}}>{m.body}</div></div>)}
+       {!data.activity.messages?.length&&<p>아직 수신된 메시지가 없습니다.</p>}
+      </div>
+      <div><h3 style={{fontSize:15}}>AI 발언 / 전송 결과</h3>
+       {data.activity.outbox?.slice(0,10).map((o,i)=><div key={i} style={{borderBottom:"1px solid #edf1ef",padding:"9px 0"}}>
+        <strong>{o.account_id}</strong> <small>{o.status}</small><div style={{fontSize:13,whiteSpace:"pre-wrap"}}>{o.body}</div></div>)}
+       {!data.activity.outbox?.length&&<p>아직 전송 내역이 없습니다.</p>}
+      </div>
+      <div><h3 style={{fontSize:15}}>중앙 디렉터 판단</h3>
+       {data.activity.decisions?.slice(0,10).map((d,i)=><div key={i} style={{borderBottom:"1px solid #edf1ef",padding:"9px 0"}}>
+        <b>{d.decision} · {d.turn_step}턴</b><div style={{fontSize:13}}>{d.reason}</div></div>)}
+       {!data.activity.decisions?.length&&<p>아직 판단 기록이 없습니다.</p>}
+      </div>
+     </div>
+    </section>}
     <section style={panel}>
      <h2 style={{fontSize:19}}><KeyRound size={19} style={{verticalAlign:"middle"}}/> 내 그룹 마스터 프롬프트</h2>
      <p style={{color:"#657c70"}}>기본 대화 엔진과 개별 계정 페르소나는 유지하면서 그룹의 운영 지침을 지정합니다.</p>
