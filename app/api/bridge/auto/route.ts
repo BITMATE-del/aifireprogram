@@ -4,7 +4,7 @@ import {autoDb} from "../../../../lib/auto-conversation";
 import {POST as generate} from "../../discussion/route";
 import {eligibleConversationCandidates,selectConversationCandidates} from "../../../../lib/conversation-policy";
 import {parseMasterPrompt} from "../../../../lib/master-persona";
-import {normalizeConversationSettings,nextConversationDelaySeconds} from "../../../../lib/conversation-settings";
+import {normalizeConversationSettings,nextConversationDelaySeconds,DEFAULT_CONVERSATION_SETTINGS} from "../../../../lib/conversation-settings";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -34,10 +34,11 @@ export async function GET(req:NextRequest){
  let step=0;
  let lastAi:{account_id:string;body:string;id:string}|null=null;
  let task:"initial"|"followup"="initial";
+ let settings=DEFAULT_CONVERSATION_SETTINGS;
  try{
   await client.query("BEGIN");
   const config=await client.query("SELECT enabled,min_interval_seconds,last_inbox_id,last_generated_at,conversation_settings FROM moment_auto_groups WHERE chat_id=$1 FOR UPDATE",[chatId]);
-  const settings=normalizeConversationSettings(config.rows[0]?.conversation_settings);
+  settings=normalizeConversationSettings(config.rows[0]?.conversation_settings);
   if(!config.rows[0]?.enabled){await client.query("COMMIT");return respond({active:false});}
   const stateResult=await client.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
   const state=stateResult.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[];conversationPrompt?:string}|undefined;
