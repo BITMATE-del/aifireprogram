@@ -21,7 +21,7 @@ export async function database(){
 export function validateState(raw:unknown):DbState|null {
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>;
- const limits:{[K in keyof Omit<DbState,"activeGroup">]:number}={accounts:500,groups:100,people:1000,assignments:5000,messages:3000};
+ const limits:{[K in keyof Omit<DbState,"activeGroup"|"conversationPrompt">]:number}={accounts:500,groups:100,people:1000,assignments:5000,messages:3000};
  for(const key of Object.keys(limits) as (keyof typeof limits)[]){
   if(!Array.isArray(r[key])||r[key].length>limits[key])return null;
   if(r[key].some((item:unknown)=>!item||typeof item!=="object"||Array.isArray(item)))return null;
