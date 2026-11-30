@@ -173,7 +173,7 @@ export async function POST(req:NextRequest){
     if(!label)return speakers.length===1?speakers[0]:undefined;
     const normalized=label.replace(/^[#"'\s]+|[#"'\s]+$/g,"").toUpperCase();
     // Models sometimes write "P1", "p1", "1", or "speaker_P1".
-    const simple=/^(?:SPEAKER[_\s-]*)?P?0*(\d{1,2})$/.exec(normalized);
+    const simple=/^(?:SPEAKER[_\s-]*)?P?0*(\d{1,3})$/.exec(normalized);
     if(simple){
       const index=Number(simple[1])-1;
       if(index>=0&&index<speakers.length)return speakers[index];
