@@ -31,6 +31,6 @@ export function mayQueueAiTurn(enabled:boolean,hasNewHumanMessage:boolean,sessio
 export function maySendAiTurn(enabled:boolean,hasNewHumanMessage:boolean,sessionStatus:string,isLastSessionTurn:boolean):boolean{
  return enabled&&!hasNewHumanMessage&&sessionStatus==="waiting"&&isLastSessionTurn;
 }
-export function nextTurnAllowed(turnCount:number,lastDelivered:boolean,onlineSpeakers:number):boolean{
- return turnCount>=1&&turnCount<3&&lastDelivered&&onlineSpeakers>=2;
+export function nextTurnAllowed(turnCount:number,lastDelivered:boolean,onlineSpeakers:number,maxReplies=3):boolean{
+ return turnCount>=1&&turnCount<maxReplies&&turnCount<onlineSpeakers&&lastDelivered&&onlineSpeakers>=2;
 }
