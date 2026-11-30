@@ -188,24 +188,29 @@ async def run():
                 # A session-only account can join its first group here.
                 for connection in list(connections.values()):
                     await poll_account_actions(session,BASE,HEADERS,connection)
-                # One coordinator per group, but every connected account can send
-                # its own already-approved outbox messages. Bounded concurrency
-                # keeps 10-50 accounts responsive without hammering the server.
-                coordinator={}
-                for item in connections.values():
-                    for gid in item.chat_ids:
-                        if gid not in coordinator or item.account_id<coordinator[gid]:
-                            coordinator[gid]=item.account_id
+                # Server makes the sole coordinator decision using enabled
+                # group assignments and current heartbeats. The worker must
+                # not elect independently from all connected sessions.
                 semaphore=asyncio.Semaphore(12)
-                async def process_group(connection,chat_id):
+                async def heartbeat_group(connection,chat_id):
                     async with semaphore:
                         await bridge_json(session,"POST","/api/bridge",json={
                             "type":"heartbeat","accountId":connection.account_id,"chatId":str(chat_id),"userId":str(connection.user_id)
                         })
-                        if coordinator.get(chat_id)==connection.account_id:
-                            await bridge_json(session,"GET","/api/bridge/auto",params={
-                                "accountId":connection.account_id,"chatId":str(chat_id)
-                            })
+                heartbeats=[heartbeat_group(connection,chat_id)
+                            for connection in list(connections.values())
+                            for chat_id in list(connection.chat_ids)]
+                if heartbeats:
+                    await asyncio.gather(*heartbeats,return_exceptions=False)
+                async def process_group(connection,chat_id):
+                    async with semaphore:
+                        decision=await bridge_json(session,"GET","/api/bridge/auto",params={
+                            "accountId":connection.account_id,"chatId":str(chat_id)
+                        })
+                        if isinstance(decision,dict) and (decision.get("error") or decision.get("decision") in ("SPEAK","EXCHANGE","END","SILENT")):
+                            log.info("Director result; group=%s account=%s result=%s",
+                                     chat_id,connection.account_id,
+                                     decision.get("decision") or decision.get("error"))
                         await deliver_approved(session,connection,chat_id)
                 tasks=[process_group(connection,chat_id)
                        for connection in list(connections.values())
