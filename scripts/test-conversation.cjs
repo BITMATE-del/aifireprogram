@@ -526,3 +526,10 @@ check("close signs remain silent by default but responsive setting may evaluate 
  assert.equal(flow.samePresenterSequence,true);
  assert.equal(flow.shouldAvoidArtificialContinuation,false);
 });
+
+check("AI participants are not mistaken for three independent real human chatters",()=>{
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(api.includes("realHumanHistory=history.filter(h=>!aiSpeakerIds.has(h.speaker))"));
+ assert.ok(api.includes("analyzeDialogue(human||topic,realHumanHistory,false)"));
+ assert.ok(api.includes("history:history.slice(-12)"));
+});
