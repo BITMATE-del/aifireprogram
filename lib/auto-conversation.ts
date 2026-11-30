@@ -81,6 +81,8 @@ export async function autoDb(){
    await db.query("ALTER TABLE moment_auto_groups ADD COLUMN IF NOT EXISTS conversation_settings jsonb NOT NULL DEFAULT '{}'::jsonb");
    await db.query("ALTER TABLE moment_auto_groups ADD COLUMN IF NOT EXISTS last_poll_status text");
    await db.query("ALTER TABLE moment_auto_groups ADD COLUMN IF NOT EXISTS last_poll_at timestamptz");
+   await db.query("ALTER TABLE moment_auto_groups ADD COLUMN IF NOT EXISTS last_decision_status text");
+   await db.query("ALTER TABLE moment_auto_groups ADD COLUMN IF NOT EXISTS last_decision_at timestamptz");
    await db.query("ALTER TABLE moment_conversation_sessions DROP CONSTRAINT IF EXISTS moment_conversation_sessions_turn_count_check");
    await db.query("ALTER TABLE moment_conversation_sessions ADD CONSTRAINT moment_conversation_sessions_turn_count_check CHECK(turn_count BETWEEN 0 AND 8)");
    await db.query("CREATE INDEX IF NOT EXISTS moment_auto_groups_enabled ON moment_auto_groups(enabled)");
@@ -90,10 +92,10 @@ export async function autoDb(){
  await ready;
  return db;
 }
-export type AutoStatus={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;settings:ConversationSettings};
+export type AutoStatus={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;lastDecisionStatus:string|null;lastDecisionAt:string|null;settings:ConversationSettings};
 export async function getAutoStatus(chatId:string):Promise<AutoStatus>{
  const db=await autoDb();
- const r=await db.query("SELECT enabled,disclosure_confirmed,min_interval_seconds,last_error,last_generated_at,conversation_settings,last_poll_status,last_poll_at FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
+ const r=await db.query("SELECT enabled,disclosure_confirmed,min_interval_seconds,last_error,last_generated_at,conversation_settings,last_poll_status,last_poll_at,last_decision_status,last_decision_at FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
  const x=r.rows[0];
- return {chatId,enabled:Boolean(x?.enabled),disclosureConfirmed:Boolean(x?.disclosure_confirmed),intervalSeconds:Number(x?.min_interval_seconds??60),lastError:x?.last_error||null,lastGeneratedAt:x?.last_generated_at||null,lastPollStatus:x?.last_poll_status||null,lastPollAt:x?.last_poll_at||null,settings:normalizeConversationSettings(x?.conversation_settings)};
+ return {chatId,enabled:Boolean(x?.enabled),disclosureConfirmed:Boolean(x?.disclosure_confirmed),intervalSeconds:Number(x?.min_interval_seconds??60),lastError:x?.last_error||null,lastGeneratedAt:x?.last_generated_at||null,lastPollStatus:x?.last_poll_status||null,lastPollAt:x?.last_poll_at||null,lastDecisionStatus:x?.last_decision_status||null,lastDecisionAt:x?.last_decision_at||null,settings:normalizeConversationSettings(x?.conversation_settings)};
 }
