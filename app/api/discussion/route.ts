@@ -247,7 +247,6 @@ export async function POST(req:NextRequest){
       console.info("AI director reconsideration produced a candidate",{groupId,level:runtimeSettings.sensitivityLevel});
      }else console.info("AI director reconsideration remained silent",{groupId});
      await recordModelCompletion(secondResult,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("director")});
-     }
     }else console.warn("AI director reconsideration API returned non-200",{groupId,status:second.status});
    }catch(error){console.warn("AI director reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
   }
@@ -281,7 +280,6 @@ export async function POST(req:NextRequest){
       console.info("Peer dialogue reconsideration selected reply",{groupId,conversationStep});
      }else console.info("Peer dialogue reconsideration confirmed silence",{groupId,conversationStep});
      await recordModelCompletion(reconsidered,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("director")});
-     }
     }
    }catch(error){console.warn("Peer dialogue reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
   }
