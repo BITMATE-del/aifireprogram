@@ -353,7 +353,7 @@ export async function POST(req:NextRequest){
    ?Math.max(0,Math.min(100,Math.round(parsed.relevanceScore))):50;
   if(directorMode&&turns.length&&!passesSensitivity(relevanceScore,runtimeSettings.sensitivityLevel)){
    const required=sensitivityMinScore(runtimeSettings.sensitivityLevel);
-   return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"SENSITIVITY_FILTER",
+   return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],decision:"silent",reason:"SENSITIVITY_FILTER",
     decisionReason:`반응 예민도 ${runtimeSettings.sensitivityLevel}단계: 정보 가치 ${relevanceScore}점 / 기준 ${required}점으로 관망`,
     relevanceScore,memorySummary:str(parsed.memorySummary,500),
     notice:"설정한 예민도 기준에 따라 발언을 생략했습니다."},{headers:{"Cache-Control":"no-store"}});
@@ -367,14 +367,14 @@ export async function POST(req:NextRequest){
       :reason==="DUPLICATE_TURNS"?"생성된 반응이 이전 대화와 동일해 제외됐습니다."
       :"AI가 빈 발언을 반환해 제외됐습니다.";
     console.info("AI discussion filtered", {reason,returned:rawTurns.length,rejectedSpeaker,rejectedRepeat,rejectedEmpty,rejectedRole});
-    return NextResponse.json({mode:"ai",turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
   }
   const followupRelation=followUp?(isFollowupRelation(parsed.followupRelation)?parsed.followupRelation:"SOURCE_REPLY"):null;
   if(followupRelation&&(!followupIsSubstantive(turns[0].text,followupRelation))){
-    return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"EMPTY_FOLLOWUP",
+    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],decision:"silent",reason:"EMPTY_FOLLOWUP",
      decisionReason:"실질적인 내용 없이 이어지는 후속 발언을 차단했습니다.",relevanceScore,
      memorySummary:str(parsed.memorySummary,500)},{headers:{"Cache-Control":"no-store"}});
   }
-  return NextResponse.json({mode:"ai",turns,followupRelation,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",relevanceScore,memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns,followupRelation,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",relevanceScore,memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
  }catch{return NextResponse.json({error:"토론 생성 중 서버 오류가 발생했습니다."},{status:500})}
 }
