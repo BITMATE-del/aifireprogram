@@ -38,12 +38,24 @@ export async function GET(req:NextRequest){
    Promise.all(accounts.map(async a=>({accountId:a.id,status:await credentialsStatus(a.id)}))),
    Promise.all((original?.groups||[]).map(async group=>({id:group.id,status:await getAutoStatus(group.id)})))
   ]);
+  const requested=safeChatId(req.nextUrl.searchParams.get("chatId"));
+  const selectedChat=requested||(original?.groups?.[0]?.id||null);
+  if(requested&&!(await ownsGroup(license.id,requested)))return respond({error:"본인 라이선스의 그룹만 조회할 수 있습니다."},403);
+  let activity:{messages:unknown[];decisions:unknown[];outbox:unknown[]}={messages:[],decisions:[],outbox:[]};
+  if(selectedChat&&await ownsGroup(license.id,selectedChat)){
+   const [inbox,decisions,outbox]=await Promise.all([
+    db.query("SELECT sender_name,body,observed_at FROM moment_group_inbox WHERE chat_id=$1 ORDER BY id DESC LIMIT 20",[selectedChat]),
+    db.query("SELECT turn_step,decision,reason,created_at FROM moment_conversation_decisions WHERE chat_id=$1 ORDER BY id DESC LIMIT 15",[selectedChat]),
+    db.query("SELECT account_id,body,status,created_at,completed_at FROM moment_group_outbox WHERE chat_id=$1 ORDER BY id DESC LIMIT 20",[selectedChat])
+   ]);
+   activity={messages:inbox.rows.reverse(),decisions:decisions.rows,outbox:outbox.rows};
+  }
   return respond({license:{label:license.label,expiresAt:license.expires_at,maxAccounts:license.max_accounts},
    state:localState(original,license.id),version:Number(state.rows[0]?.version||1),
    discovered:discovered.rows.map((x:{account_id:string;chat_id:string;title:string})=>({
     accountId:tenantLocalAccountId(license.id,x.account_id),chatId:x.chat_id,title:x.title})),
    credentials:secrets.map(x=>({accountId:tenantLocalAccountId(license.id,x.accountId),status:x.status})),
-   groupStatuses:groups});
+   groupStatuses:groups,activity});
  }catch(e){console.error("tenant read",e instanceof Error?e.name:"unknown");return respond({error:"라이선스 작업공간을 불러오지 못했습니다."},503)}
 }
 export async function POST(req:NextRequest){
