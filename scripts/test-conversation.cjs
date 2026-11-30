@@ -377,3 +377,33 @@ check("v3 directive is applied to production API and signoff silence is audited"
  assert.ok(api.includes("orchestrationRules,"));
  assert.ok(api.includes('reason:"FLOW_CLOSED"'));
 });
+
+const fingerprintsSource=fs.readFileSync(path.join(__dirname,"..","lib","persona-voice-fingerprint.ts"),"utf8");
+const fingerprintsJs=ts.transpileModule(fingerprintsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const voice={};vm.runInNewContext(fingerprintsJs,{exports:voice,module:{exports:voice}});
+check("six personas retain distinct account-bound voice guidance",()=>{
+ const samples=[
+  {accountId:"p1",name:"윤미정",role:"일반 참여",style:"",prompt:"호기심 많고 질문을 잘합니다"},
+  {accountId:"p2",name:"김태훈",role:"일반 참여",style:"",prompt:"현실적이고 담백하게 답변"},
+  {accountId:"p3",name:"박영식",role:"일반 참여",style:"",prompt:"조용하고 과묵한 관망형"},
+  {accountId:"p4",name:"이경숙",role:"일반 참여",style:"",prompt:"위험과 손절을 경계하는 신중함"},
+  {accountId:"p5",name:"최성호",role:"일반 참여",style:"",prompt:"차트 수급 분석형"},
+  {accountId:"p6",name:"정수진",role:"일반 참여",style:"",prompt:"따뜻하고 다정한 말투"}
+ ];
+ const angles=samples.map(p=>voice.voiceProfileFor(p).angle);
+ assert.equal(new Set(angles).size,6);
+ for(const p of samples){
+  assert.equal(voice.voiceProfileFor(p).key,p.accountId);
+  assert.ok(voice.personaVoicePrompt(p,voice.voiceProfileFor(p)).includes("관리자가 저장한 개별 프롬프트"));
+ }
+});
+check("repeating same sentence endings and literal angle brackets are guarded",()=>{
+ assert.equal(voice.endingMarker("실적이 중요하겠네요"),"겠네요");
+ assert.equal(voice.voiceCollision("이것도 기다려야겠네요",["글쎄요 기다려야겠네요","수급 확인해야겠네요","참고해야겠네요"]).collision,true);
+ assert.equal(voice.voiceCollision("정확히 어떤 실적을 말씀하시는 건가요?",["수급 확인해야겠네요","참고해야겠네요"]).collision,false);
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(discussion.includes("voiceGuidance:personaVoicePrompt(p,voices[i])"));
+ assert.ok(discussion.includes("voiceCollision(original,history.slice(-8)"));
+ assert.ok(discussion.includes("!/<\\s*$/.test(rewritten)"));
+ assert.ok(discussion.includes("voiceCollision(message,history.slice(-8)"));
+});
