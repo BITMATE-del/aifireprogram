@@ -11,7 +11,7 @@ import {Activity,ArrowRight,BrainCircuit,Check,ChevronRight,CircleHelp,LayoutDas
 
 type Account={id:string;name:string;note:string;enabled:boolean};
 type Group={id:string;name:string};
-type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string};
+type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string;prompt?:string};
 type Assignment={accountId:string;groupId:string;personaId:string;mode:"member"|"expert"|"observer"};
 type Message={id:string;groupId:string;speakerId:string;speaker:string;text:string;at:string};
 type Page="home"|"accounts"|"groups"|"discussion"|"usage"|"status";
