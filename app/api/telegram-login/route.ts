@@ -3,15 +3,31 @@ import {randomUUID} from "node:crypto";
 import {sameSiteRequest} from "../../../lib/request-origin";
 import {encryptTransientSecret,loginDb} from "../../../lib/telegram-login-store";
 import {credentialsStatus} from "../../../lib/credential-vault";
+import {licensedAccess,rootAuthorized} from "../../../lib/license-access";
+import {tenantAccountId,tenantWorkspaceKey} from "../../../lib/tenant-workspace";
+import {database} from "../../../lib/workspace-db";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const result=(value:unknown,status=200)=>NextResponse.json(value,{status,headers:{"Cache-Control":"no-store"}});
 const validId=(s:unknown):s is string=>typeof s==="string"&&s.length>=1&&s.length<=120&&s!=="__global_defaults__";
+async function allowedAccountId(req:NextRequest,input:unknown):Promise<string|null>{
+ if(!validId(input))return null;
+ const license=await licensedAccess(req);
+ if(license){
+  let physical:string;
+  try{physical=tenantAccountId(license.id,input)}catch{return null}
+  const db=await database();
+  const row=await db.query("SELECT content FROM moment_workspace_state WHERE id=$1",[tenantWorkspaceKey(license.id)]);
+  const state=row.rows[0]?.content as {accounts?:{id:string}[]}|undefined;
+  return state?.accounts?.some(a=>a.id===physical)?physical:null;
+ }
+ return await rootAuthorized(req)?input:null;
+}
 
 export async function GET(req:NextRequest){
- const id=req.nextUrl.searchParams.get("accountId");
- if(!validId(id))return result({error:"계정을 선택하세요."},400);
+ const id=await allowedAccountId(req,req.nextUrl.searchParams.get("accountId"));
+ if(!id)return result({error:"접근할 수 없는 계정입니다."},403);
  try{
   const db=await loginDb();
   const {rows}=await db.query("SELECT phase,message,expires_at,updated_at FROM moment_telegram_login WHERE account_id=$1",[id]);
@@ -26,8 +42,8 @@ export async function POST(req:NextRequest){
  if(!sameSiteRequest(req))return result({error:"잘못된 요청 출처입니다."},403);
  let body:{accountId?:unknown;action?:unknown;phone?:unknown;code?:unknown;password?:unknown};
  try{const t=await req.text();if(t.length>1500)return result({error:"입력값이 너무 깁니다."},413);body=JSON.parse(t);}catch{return result({error:"요청 형식이 올바르지 않습니다."},400)}
- if(!validId(body.accountId))return result({error:"계정을 선택하세요."},400);
- const accountId=body.accountId;
+ const accountId=await allowedAccountId(req,body.accountId);
+ if(!accountId)return result({error:"접근할 수 없는 계정입니다."},403);
  try{
   const db=await loginDb();
   if(body.action==="start"){
