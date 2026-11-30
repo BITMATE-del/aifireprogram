@@ -456,7 +456,7 @@ check("third-turn A-B-A can resume without same-id consecutive send",()=>{
  const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
  assert.ok(bridge.includes("allowBoundedReturn=task===\"followup\"&&step===3"));
  assert.ok(bridge.includes("allowBoundedReturn||!spoken.has(p.accountId)"));
- assert.ok(bridge.includes("p.accountId===currentSpeaker"));
+ assert.ok(source.includes("p.accountId===currentSpeaker"));
  assert.equal(nextTurnAllowed(2,true,2,3),true);
  assert.equal(nextTurnAllowed(3,true,2,3),false);
 });
