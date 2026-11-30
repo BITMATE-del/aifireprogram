@@ -3,6 +3,7 @@ import {authorizedBridge,isAllowedGroup,safeAccountId,safeChatId} from "../../..
 import {autoDb} from "../../../../lib/auto-conversation";
 import {POST as generate} from "../../discussion/route";
 import {eligibleConversationCandidates,selectConversationCandidates} from "../../../../lib/conversation-policy";
+import {parseMasterPrompt} from "../../../../lib/master-persona";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -37,7 +38,9 @@ export async function GET(req:NextRequest){
   const config=await client.query("SELECT enabled,min_interval_seconds,last_inbox_id,last_generated_at FROM moment_auto_groups WHERE chat_id=$1 FOR UPDATE",[chatId]);
   if(!config.rows[0]?.enabled){await client.query("COMMIT");return respond({active:false});}
   const stateResult=await client.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
-  const state=stateResult.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[]}|undefined;
+  const state=stateResult.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[];conversationPrompt?:string}|undefined;
+  const master=typeof state?.conversationPrompt==="string"?parseMasterPrompt(state.conversationPrompt):null;
+  const masterPeople=new Map((master?.errors.length===0?master.profiles:[]).map(x=>[x.accountId,x]));
   const registered=new Set((state?.accounts||[]).filter(x=>x.enabled!==false).map(x=>x.id));
   const heartbeats=await client.query("SELECT account_id FROM moment_telegram_heartbeats WHERE chat_id=$1 AND last_seen>now()-interval '90 seconds'",[chatId]);
   const online=new Set(heartbeats.rows.map((x:{account_id:string})=>x.account_id));
@@ -46,7 +49,12 @@ export async function GET(req:NextRequest){
   if(!eligible.length||eligible[0].accountId!==accountId){await client.query("COMMIT");return respond({active:true,idle:eligible.length?"coordinator":"no_online_account"});}
   speakers=eligible.flatMap(a=>{
    const p=state?.people?.find(x=>x.id===a.personaId);
-   return p?[{...p,id:a.accountId+"::"+chatId,accountId:a.accountId,participationRole:a.mode}]:[];
+   const profile=masterPeople.get(a.accountId);
+   if(master&&master.errors.length===0&&!profile)return [];
+   if(!p&&!profile)return [];
+   const fallback:Persona=p||{id:"master-"+a.accountId,name:profile?.name||a.accountId,role:"일반 참여",style:"존댓말",risk:50};
+   return [{...fallback,name:profile?.name||fallback.name,prompt:profile?.description||fallback.prompt,
+     id:a.accountId+"::"+chatId,accountId:a.accountId,participationRole:a.mode}];
   });
   if(!speakers.length){await client.query("COMMIT");return respond({active:true,idle:"no_personas"});}
   const current=await client.query("SELECT * FROM moment_conversation_sessions WHERE chat_id=$1 AND status IN ('observing','deciding','waiting','reevaluating') FOR UPDATE",[chatId]);
