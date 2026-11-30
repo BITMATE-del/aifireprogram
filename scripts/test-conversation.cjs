@@ -460,3 +460,13 @@ check("third-turn A-B-A can resume without same-id consecutive send",()=>{
  assert.equal(nextTurnAllowed(2,true,2,3),true);
  assert.equal(nextTurnAllowed(3,true,2,3),false);
 });
+
+check("operator can diagnose follow-up disabled or one-turn max and set bounded banter preset",()=>{
+ const panel=fs.readFileSync(path.join(__dirname,"..","app","conversation-settings-panel.tsx"),"utf8");
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(panel.includes("티키타카 추천 설정"));
+ assert.ok(panel.includes("Math.max(3,old.maxReplies)"));
+ assert.ok(panel.includes("maxReplies<2"));
+ assert.ok(bridge.includes("latestDecision:decision.rows[0]||null"));
+ assert.ok(bridge.includes("conversationSettings:normalizeConversationSettings(last.conversation_settings)"));
+});
