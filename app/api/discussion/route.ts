@@ -23,7 +23,7 @@ export async function POST(req:NextRequest){
   let communityStyleNotes="";
   let runtimeSettings=DEFAULT_CONVERSATION_SETTINGS;
   const followUp=directorMode&&input?.followUp===true;
-  const conversationStep=Math.min(3,Math.max(1,Number(input?.conversationStep)||1));
+  const conversationStep=Math.min(8,Math.max(1,Number(input?.conversationStep)||1));
   const groupId=str(input?.groupId,120);
   const inboxMessageId=str(input?.inboxMessageId,40);
   const isDirectQuestion=Boolean(human)&&(/[?？]/.test(human)||/(까요|나요|습니까|어떻게|왜|의견|궁금|알려|어떤가요|괜찮을까요)/.test(human));
