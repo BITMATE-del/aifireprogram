@@ -106,6 +106,15 @@ export async function POST(req:NextRequest){
   const flowRules=flowInstructions(flowPlan);
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
   const orchestrationRules=directivePrompt(dialogueDirective);
+  // An explicit sign-off is not a market analysis requiring a synthetic
+  // farewell. Respect genuine questions by classifying them before closing.
+  if(directorMode&&dialogueDirective.priority==="LISTEN"&&!dialogueAnalysis.hasUnansweredQuestion){
+   return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"FLOW_CLOSED",
+    flowPhase:flowPlan.phase,flowTarget:flowPlan.target,
+    decisionReason:"발제자가 대화를 명확히 마무리해 후속 발언을 생성하지 않았습니다.",
+    memorySummary:""},{headers:{"Cache-Control":"no-store"}});
+  }
+
   const dialogueEngineRules=buildTelegramDialogueInstructions(dialogueAnalysis);
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
     participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
