@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useMemo,useState} from "react";
 import UnifiedPersonaEditor from "./unified-persona-editor";
-import {parseMasterPrompt} from "../lib/master-persona";
+import IndividualPromptEditor from "./individual-prompt-editor";
 import AccountCredentials from "./account-credentials";
 import ApiUsageDashboard from "./api-usage-dashboard";
 import BackupPanel from "./backup-panel";
@@ -45,7 +45,7 @@ const [personas,setPersonas]=useState<Persona[]>(defaults);
 const [conversationPrompt,setConversationPrompt]=useState("");
 const [assignments,setAssignments]=useState<Assignment[]>([]);
 const [messages,setMessages]=useState<Message[]>([]);
-const [accountTab,setAccountTab]=useState<"api"|"groups"|"persona">("api");
+const [accountTab,setAccountTab]=useState<"api"|"groups"|"master"|"individual">("api");
 const [accountName,setAccountName]=useState(""),[groupName,setGroupName]=useState(""),[groupCode,setGroupCode]=useState("");
 const [accountId,setAccountId]=useState(""),[groupId,setGroupId]=useState("");
 
@@ -59,24 +59,17 @@ const currentGroup=realGroups.some(g=>g.id===groupId)?groupId:(realGroups[0]?.id
 const groupAssignments=assignments.filter(x=>x.groupId===currentGroup&&accounts.some(a=>a.id===x.accountId)&&personas.some(p=>p.id===x.personaId));
 const groupPeople=useMemo(()=>groupAssignments.filter(a=>a.mode!=="observer").flatMap(a=>{const p=personas.find(x=>x.id===a.personaId);return p?[{...p,id:a.accountId+"::"+a.groupId,name:p.name,accountId:a.accountId,participationRole:a.mode}]:[];}),[personas,groupAssignments]);
 function saveUnifiedPrompt(value:string){
- const parsed=parseMasterPrompt(value);
- if(parsed.errors.length){setNotice(parsed.errors[0]);return;}
- const byAccount=new Map(parsed.profiles.map(profile=>[profile.accountId,profile]));
- const updated=accounts.filter(account=>byAccount.has(account.id)).map(account=>{
-  const info=byAccount.get(account.id)!;
-  const description=info.description;
-  const quiet=/과묵|대부분 관망|말수가 적|거의 참여하지 않/.test(description);
-  const active=/활발|적극적|호기심이 많|자주 질문/.test(description)&&!quiet;
-  const frequency:Persona["frequency"]=quiet?"quiet":active?"active":"balanced";
-  const interests=/관심사\s*[:：]\s*([^\n]+)/.exec(description)?.[1]?.slice(0,250)||"";
-  const existing=assignments.find(a=>a.accountId===account.id);
-  const old=personas.find(p=>p.id===existing?.personaId);
-  return {id:"master-"+account.id,name:info.name,role:old?.role||"일반 참여",style:"자연스러운 한국어 존댓말",risk:old?.risk??50,frequency,responseMode:"balanced" as const,interests,prompt:description};
- });
- setPersonas(prev=>[...prev.filter(p=>!p.id.startsWith("master-")),...updated]);
- setAssignments(prev=>prev.map(assignment=>byAccount.has(assignment.accountId)?{...assignment,personaId:"master-"+assignment.accountId}:assignment));
  setConversationPrompt(value);
- setNotice("통합 프롬프트를 계정별 페르소나에 반영했습니다. 서버 자동 저장 후 그룹 대화에 적용됩니다.");
+ setNotice("마스터 운영 규칙만 수정했습니다. 개별 계정 프롬프트와 그룹 배정은 그대로 유지됩니다.");
+}
+function saveIndividualPrompt(selected:string,detail:{name:string;prompt:string}){
+ const oldAssignment=assignments.find(a=>a.accountId===selected);
+ const existing=personas.find(p=>p.id==="account-global-"+selected)||personas.find(p=>p.id===oldAssignment?.personaId);
+ const uniqueId="account-global-"+selected;
+ const updated:Persona={id:uniqueId,name:detail.name,role:existing?.role||"일반 참여",style:existing?.style||"자연스러운 존댓말",risk:existing?.risk??50,frequency:existing?.frequency||"balanced",responseMode:existing?.responseMode||"balanced",interests:existing?.interests||"",prompt:detail.prompt};
+ setPersonas(prev=>[...prev.filter(p=>p.id!==uniqueId),updated]);
+ setAssignments(prev=>prev.map(a=>a.accountId===selected?{...a,personaId:uniqueId}:a));
+ setNotice(selected+" 계정의 개별 프롬프트를 저장했습니다. 마스터 운영 규칙과 다른 계정은 변경되지 않습니다.");
 }
 function go(p:Page){setPage(p);setNotice("");}
 function addAccount(){
@@ -99,7 +92,7 @@ return <div className="nxApp">
  status:"서버 저장, 그룹 연결 상태, 운영 준비 상태를 확인합니다."
  } as Record<Page,string>)[page]}</p></div><span className="nxOffline"><Activity size={14}/> 연결된 그룹 실시간 운영</span></div>
  {page==="home"&&<div className="nxPanel"><h2>실제 운영 현황</h2><p>등록된 텔레그램 계정 {accounts.length}개 · 연결 그룹 {realGroups.length}개 · 계정 배정 {assignments.length}개</p><p>그룹별 작동 상태와 대화 기록은 AI 토론에서 확인하세요.</p><button className="nxPrimary" onClick={()=>go("discussion")}>AI 토론 운영 보기 <ArrowRight size={16}/></button></div>}
- {page==="accounts"&&<><div className="nxAccountLayout"><section className="nxPanel"><div className="nxPanelHeading"><div><h2>계정 목록 <small>{accounts.length}</small></h2><p>설정할 계정을 선택하세요.</p></div></div><div className="nxCreateRow nxAccountAdd"><input value={accountName} maxLength={60} onChange={e=>setAccountName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addAccount()}} placeholder="텔레그램 계정 이름"/><button className="nxPrimary" onClick={addAccount} disabled={!accountName.trim()}><Plus size={16}/> 추가</button></div><div className="nxList">{accounts.length?accounts.map(a=><div key={a.id} className="nxAccountToggleRow"><button className={"nxAccountSelect "+(accountId===a.id?"selected":"")} onClick={()=>setAccountId(a.id)}><span className="nxAvatar">{a.name.slice(0,1)}</span><span><strong>{a.name}</strong><small>{assignments.filter(x=>x.accountId===a.id).length}개 그룹 배정 · {a.enabled?"사용 중":"일시중지"}</small></span>{accountId===a.id&&<Check size={17}/>}</button><button className={"nxPauseAccount "+(a.enabled?"":"paused")} onClick={()=>{setAccounts(old=>old.map(x=>x.id===a.id?{...x,enabled:!x.enabled}:x));setNotice(a.enabled?"계정 일시중지 설정을 변경했습니다. 자동 저장이 꺼져 있다면 운영 현황에서 서버 저장을 진행하세요.":"계정 사용 설정을 변경했습니다. 서버 저장 후 워커에 반영됩니다.");}}>{a.enabled?"중지":"재개"}</button></div>):<div className="nxEmpty">계정을 추가한 뒤 텔레그램으로 로그인하세요.</div>}</div>{accountId&&<button className="nxRemoveAccount" onClick={async()=>{if(!confirm("이 계정의 서버 API 키와 텔레그램 세션까지 해제하고 계정을 삭제할까요?"))return;const removed=accountId;try{const response=await fetch("/api/account-credentials",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({accountId:removed})});if(!response.ok)throw Error("서버의 API 키 삭제에 실패해 계정을 유지합니다.");setAccounts(old=>old.filter(a=>a.id!==removed));setAssignments(old=>old.filter(a=>a.accountId!==removed));setAccountId("");setNotice("계정과 암호화된 인증정보를 해제했습니다. 운영 현황에서 서버 설정도 다시 저장하세요.");}catch(e){setNotice(e instanceof Error?e.message:"계정 삭제 실패");}}}><Trash2 size={15}/> 선택한 계정 삭제</button>}</section><section className="nxPanel"><div className="nxAccountTabs"><button className={accountTab==="api"?"active":""} onClick={()=>setAccountTab("api")}>API 연결 설정</button><button className={accountTab==="groups"?"active":""} onClick={()=>setAccountTab("groups")}>참여 그룹 선택</button><button className={accountTab==="persona"?"active":""} onClick={()=>setAccountTab("persona")}>통합 페르소나</button></div>{accountTab==="api"?(accountId?<AccountCredentials key={accountId} accountId={accountId}/>:<div className="nxEmpty">왼쪽에서 계정을 선택하면 API 정보를 등록할 수 있습니다.</div>):accountTab==="groups"?(accountId?<AccountGroupPicker accountId={accountId} assignments={assignments} onSynced={(remote,version)=>{setGroups(remote.groups as Group[]);setPersonas(remote.people as Persona[]);setConversationPrompt(typeof remote.conversationPrompt==="string"?remote.conversationPrompt:"");setAssignments(remote.assignments as Assignment[]);setGroupId(remote.activeGroup);window.dispatchEvent(new CustomEvent("moment:workspace-synced",{detail:{version,state:remote}}));setNotice("선택한 텔레그램 그룹이 서버에 저장되고 계정에 배정됐습니다.");}}/>:<div className="nxEmpty">왼쪽에서 계정을 선택해 주세요.</div>):<UnifiedPersonaEditor accounts={accounts} value={conversationPrompt} onSave={saveUnifiedPrompt}/>}</section></div>
+ {page==="accounts"&&<><div className="nxAccountLayout"><section className="nxPanel"><div className="nxPanelHeading"><div><h2>계정 목록 <small>{accounts.length}</small></h2><p>설정할 계정을 선택하세요.</p></div></div><div className="nxCreateRow nxAccountAdd"><input value={accountName} maxLength={60} onChange={e=>setAccountName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addAccount()}} placeholder="텔레그램 계정 이름"/><button className="nxPrimary" onClick={addAccount} disabled={!accountName.trim()}><Plus size={16}/> 추가</button></div><div className="nxList">{accounts.length?accounts.map(a=><div key={a.id} className="nxAccountToggleRow"><button className={"nxAccountSelect "+(accountId===a.id?"selected":"")} onClick={()=>setAccountId(a.id)}><span className="nxAvatar">{a.name.slice(0,1)}</span><span><strong>{a.name}</strong><small>{assignments.filter(x=>x.accountId===a.id).length}개 그룹 배정 · {a.enabled?"사용 중":"일시중지"}</small></span>{accountId===a.id&&<Check size={17}/>}</button><button className={"nxPauseAccount "+(a.enabled?"":"paused")} onClick={()=>{setAccounts(old=>old.map(x=>x.id===a.id?{...x,enabled:!x.enabled}:x));setNotice(a.enabled?"계정 일시중지 설정을 변경했습니다. 자동 저장이 꺼져 있다면 운영 현황에서 서버 저장을 진행하세요.":"계정 사용 설정을 변경했습니다. 서버 저장 후 워커에 반영됩니다.");}}>{a.enabled?"중지":"재개"}</button></div>):<div className="nxEmpty">계정을 추가한 뒤 텔레그램으로 로그인하세요.</div>}</div>{accountId&&<button className="nxRemoveAccount" onClick={async()=>{if(!confirm("이 계정의 서버 API 키와 텔레그램 세션까지 해제하고 계정을 삭제할까요?"))return;const removed=accountId;try{const response=await fetch("/api/account-credentials",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({accountId:removed})});if(!response.ok)throw Error("서버의 API 키 삭제에 실패해 계정을 유지합니다.");setAccounts(old=>old.filter(a=>a.id!==removed));setAssignments(old=>old.filter(a=>a.accountId!==removed));setAccountId("");setNotice("계정과 암호화된 인증정보를 해제했습니다. 운영 현황에서 서버 설정도 다시 저장하세요.");}catch(e){setNotice(e instanceof Error?e.message:"계정 삭제 실패");}}}><Trash2 size={15}/> 선택한 계정 삭제</button>}</section><section className="nxPanel"><div className="nxAccountTabs"><button className={accountTab==="api"?"active":""} onClick={()=>setAccountTab("api")}>API 연결 설정</button><button className={accountTab==="groups"?"active":""} onClick={()=>setAccountTab("groups")}>참여 그룹 선택</button><button className={accountTab==="master"?"active":""} onClick={()=>setAccountTab("master")}>마스터 프롬프트</button><button className={accountTab==="individual"?"active":""} onClick={()=>setAccountTab("individual")}>개별 프롬프트</button></div>{accountTab==="api"?(accountId?<AccountCredentials key={accountId} accountId={accountId}/>:<div className="nxEmpty">왼쪽에서 계정을 선택하면 API 정보를 등록할 수 있습니다.</div>):accountTab==="groups"?(accountId?<AccountGroupPicker accountId={accountId} assignments={assignments} onSynced={(remote,version)=>{setGroups(remote.groups as Group[]);setPersonas(remote.people as Persona[]);setConversationPrompt(typeof remote.conversationPrompt==="string"?remote.conversationPrompt:"");setAssignments(remote.assignments as Assignment[]);setGroupId(remote.activeGroup);window.dispatchEvent(new CustomEvent("moment:workspace-synced",{detail:{version,state:remote}}));setNotice("선택한 텔레그램 그룹이 서버에 저장되고 계정에 배정됐습니다.");}}/>:<div className="nxEmpty">왼쪽에서 계정을 선택해 주세요.</div>):accountTab==="master"?<UnifiedPersonaEditor value={conversationPrompt} onSave={saveUnifiedPrompt}/>:<IndividualPromptEditor key={accountId} account={accounts.find(a=>a.id===accountId)||null} people={personas} assignments={assignments} onSave={saveIndividualPrompt}/>}</section></div>
 
  </>}
  {page==="usage"&&<ApiUsageDashboard accounts={accounts} selectedAccount={accountId} onSelect={setAccountId}/>}
