@@ -4,11 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run test:conversation && npm run test:master-persona && next build",
+    "build": "npm run test:conversation && npm run test:master-persona && npm run test:licensing && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "test:conversation": "node scripts/test-conversation.cjs",
-    "test:master-persona": "node scripts/test-master-persona.cjs"
+    "test:master-persona": "node scripts/test-master-persona.cjs",
+    "test:licensing": "node scripts/test-licensing.cjs"
   },
   "dependencies": {
     "next": "^15.3.0",
