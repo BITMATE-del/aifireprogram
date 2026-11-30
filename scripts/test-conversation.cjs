@@ -76,3 +76,48 @@ check("group candidate selection is independently scoped",()=>{
  assert.equal(second.every(x=>x.accountId.startsWith("other_")),true);
 });
 console.log("Conversation policy tests:",tests,"passed");
+
+const settingsSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-settings.ts"),"utf8");
+const settingsOut=ts.transpileModule(settingsSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const settingsFunctions={};
+vm.runInNewContext(settingsOut,{exports:settingsFunctions,require,module:{exports:settingsFunctions}});
+const {DEFAULT_CONVERSATION_SETTINGS,normalizeConversationSettings,validateConversationSettings,nextConversationDelaySeconds}=settingsFunctions;
+check("recommended defaults preserve silent option and bounded responses",()=>{
+ assert.equal(DEFAULT_CONVERSATION_SETTINGS.minReplies,0);
+ assert.equal(DEFAULT_CONVERSATION_SETTINGS.maxReplies,2);
+ assert.equal(DEFAULT_CONVERSATION_SETTINGS.timingMode,"auto");
+ assert.equal(nextTurnAllowed(2,true,6,2),false);
+ assert.equal(nextTurnAllowed(3,true,6,6),true);
+ assert.equal(nextTurnAllowed(6,true,6,8),false);
+});
+check("automatic and fixed conversation timing",()=>{
+ const auto={...DEFAULT_CONVERSATION_SETTINGS,autoMinSeconds:12,autoMaxSeconds:45};
+ for(let i=1;i<120;i++){
+  const delay=nextConversationDelaySeconds(auto,i);
+  assert.ok(delay>=12&&delay<=45);
+ }
+ assert.equal(nextConversationDelaySeconds({...auto,timingMode:"fixed",fixedDelaySeconds:90},7),90);
+});
+check("settings validation rejects invalid caps and ranges",()=>{
+ const valid={...DEFAULT_CONVERSATION_SETTINGS,minReplies:1,maxReplies:5,timingMode:"fixed"};
+ assert.equal(validateConversationSettings(valid).error,null);
+ assert.ok(validateConversationSettings({...valid,minReplies:6}).error);
+ assert.ok(validateConversationSettings({...valid,autoMinSeconds:60,autoMaxSeconds:30}).error);
+ assert.ok(validateConversationSettings({...valid,maxReplies:50}).error);
+ assert.equal(normalizeConversationSettings({}).maxReplies,2);
+});
+check("server director uses per-group settings for turns and cadence",()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ const sender=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","route.ts"),"utf8");
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","auto-conversation","route.ts"),"utf8");
+ const panel=fs.readFileSync(path.join(__dirname,"..","app","conversation-settings-panel.tsx"),"utf8");
+ assert.ok(bridge.includes("settings.maxReplies"));
+ assert.ok(bridge.includes("settings.observeSeconds"));
+ assert.ok(bridge.includes("settings.expirySeconds"));
+ assert.ok(bridge.includes("settings.groupCooldownSeconds"));
+ assert.ok(bridge.includes("settings.allowFollowups"));
+ assert.ok(bridge.includes("spoken.has(p.accountId)"));
+ assert.ok(sender.includes("nextConversationDelaySeconds(settings,jobId)"));
+ assert.ok(api.includes("export async function PUT"));
+ assert.ok(panel.includes("이 그룹 설정 저장"));
+});
