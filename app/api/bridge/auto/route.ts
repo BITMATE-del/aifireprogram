@@ -39,7 +39,7 @@ export async function GET(req:NextRequest){
  if(req.nextUrl.searchParams.get("diagnostic")==="1"){
   try{
    const db=await autoDb();
-   const status=await db.query("SELECT enabled,last_poll_status,last_decision_status,last_error,last_poll_at,last_decision_at,last_inbox_id FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
+   const status=await db.query("SELECT enabled,last_poll_status,last_decision_status,last_error,last_poll_at,last_decision_at,last_inbox_id,conversation_settings FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
    const state=await db.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
    const snapshot=state.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[]}|undefined;
    const accounts=new Set((snapshot?.accounts||[]).filter(x=>x.enabled!==false).map(x=>x.id));
@@ -50,11 +50,15 @@ export async function GET(req:NextRequest){
    const eligible=assignments.filter(x=>online.has(x.accountId));
    const latest=await db.query("SELECT COALESCE(MAX(id),0)::text AS last_id FROM moment_group_inbox WHERE chat_id=$1",[chatId]);
    const last=status.rows[0]||{};
+   const decision=await db.query("SELECT decision,reason,turn_step,created_at FROM moment_conversation_decisions WHERE chat_id=$1 ORDER BY id DESC LIMIT 1",[chatId]).catch(()=>({rows:[]}));
+
    return respond({active:!!last.enabled,
     lastPollStatus:last.last_poll_status||null,lastDecisionStatus:last.last_decision_status||null,
     lastError:last.last_error||null,lastPollAt:last.last_poll_at||null,lastDecisionAt:last.last_decision_at||null,
+    latestDecision:decision.rows[0]||null,
     assigned:assignments.length,online:eligible.length,
     withPersona:eligible.filter(x=>personas.has(x.personaId)).length,
+    conversationSettings:normalizeConversationSettings(last.conversation_settings),
     latestInboxId:latest.rows[0]?.last_id||"0",
     lastProcessedInboxId:String(last.last_inbox_id||0)});
   }catch(error){
