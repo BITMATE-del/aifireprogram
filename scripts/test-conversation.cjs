@@ -57,6 +57,8 @@ check("follow-up participants have shorter cross-thread cooldown than fresh topi
  assert.equal(initial.length,0);
  const quiet=eligibleConversationCandidates([{accountId:"q",frequency:"quiet"}],new Map([["q",1000000]]),null,1040000,2);
  assert.equal(quiet.length,0);
+ const conversational=eligibleConversationCandidates(people,lastSpoke,people[2].accountId,1020000,3);
+ assert.equal(conversational.length,2);
 });
 check("stop and new human invalidate pending decisions",()=>{
  assert.equal(mayQueueAiTurn(false,false,"deciding"),false);
@@ -95,7 +97,7 @@ check("recommended defaults preserve silent option and bounded responses",()=>{
  assert.equal(DEFAULT_CONVERSATION_SETTINGS.timingMode,"auto");
  assert.equal(nextTurnAllowed(2,true,6,2),false);
  assert.equal(nextTurnAllowed(3,true,6,6),true);
- assert.equal(nextTurnAllowed(6,true,6,8),false);
+ assert.equal(nextTurnAllowed(6,true,6,8),true);
 });
 check("automatic and fixed conversation timing",()=>{
  const auto={...DEFAULT_CONVERSATION_SETTINGS,autoMinSeconds:12,autoMaxSeconds:45};
@@ -448,4 +450,13 @@ check("one bounded second pass allowed for active peer conversation but not for 
  assert.ok(discussion.includes("shouldReconsiderPeerSilence("));
  assert.ok(discussion.includes("effectiveThreshold"));
  assert.ok(discussion.includes("PEER_DIALOGUE_RULES"));
+});
+
+check("third-turn A-B-A can resume without same-id consecutive send",()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(bridge.includes("allowBoundedReturn=task===\"followup\"&&step===3"));
+ assert.ok(bridge.includes("allowBoundedReturn||!spoken.has(p.accountId)"));
+ assert.ok(bridge.includes("p.accountId===currentSpeaker"));
+ assert.equal(nextTurnAllowed(2,true,2,3),true);
+ assert.equal(nextTurnAllowed(3,true,2,3),false);
 });
