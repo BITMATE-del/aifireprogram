@@ -1,0 +1,68 @@
+/**
+ * Stable voice fingerprint per account: supplements, never replaces, the
+ * operator's individual persona. Avoids treating all participant accounts as
+ * a single generic polite narrator.
+ */
+export type VoiceProfile={
+ key:string;tempo:"brief"|"conversational"|"deliberate";
+ angle:"curious"|"pragmatic"|"reserved"|"skeptical"|"warm"|"observant";
+ endings:readonly string[];questionPreference:"rare"|"occasional"|"situational";
+ phrasing:string;
+};
+export type VoiceCandidate={accountId:string;name:string;role:string;style:string;prompt:string;frequency?:string;interests?:string};
+const templates=[
+ {tempo:"conversational",angle:"curious",endings:["궁금해요","인가요","군요"],questionPreference:"situational",phrasing:"모르는 지점을 짧게 확인합니다. 필요 없는 질문으로 끝내지 않습니다."},
+ {tempo:"brief",angle:"pragmatic",endings:["같아요","겠어요","죠"],questionPreference:"rare",phrasing:"조건이나 결과 한 가지만 담백하게 짚습니다. 장황한 설명을 피합니다."},
+ {tempo:"brief",angle:"reserved",endings:["그렇군요","겠습니다","네요"],questionPreference:"rare",phrasing:"주로 듣고 한마디만 보탭니다. 반응을 억지로 길게 늘리지 않습니다."},
+ {tempo:"deliberate",angle:"skeptical",endings:["아닐까요","봐야겠어요","싶습니다"],questionPreference:"occasional",phrasing:"낙관을 무조건 수용하지 않고 한 가지 조건을 조심스럽게 되짚습니다."},
+ {tempo:"conversational",angle:"warm",endings:["좋겠어요","그렇네요","맞아요"],questionPreference:"occasional",phrasing:"친근하게 받아주되 맥락 없는 칭찬·감사는 피합니다."},
+ {tempo:"deliberate",angle:"observant",endings:["보이네요","것 같습니다","겠네요"],questionPreference:"rare",phrasing:"속도를 늦추고 놓치기 쉬운 관찰 한 가지만 남깁니다."}
+] as const;
+function hash(v:string){let h=2166136261;for(const c of v){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0;}
+function descriptiveIndex(p:VoiceCandidate):number|null{
+ const text=[p.prompt,p.style,p.role,p.interests||""].join(" ").toLowerCase();
+ if(/(?:호기심|궁금|질문형|질문이 많)/.test(text))return 0;
+ if(/(?:현실적|실용적|담백|직설|간결)/.test(text))return 1;
+ if(/(?:관망|조용|과묵|신중히 지켜)/.test(text))return 2;
+ if(/(?:회의적|반론|비판적|손절|리스크|경계)/.test(text))return 3;
+ if(/(?:따뜻|공감형|친근|다정)/.test(text))return 4;
+ if(/(?:분석형|관찰|수급|차트)/.test(text))return 5;
+ return null;
+}
+export function voiceProfileFor(p:VoiceCandidate):VoiceProfile{
+ const category=descriptiveIndex(p);
+ const index=category??hash(p.accountId)%templates.length;
+ const model=templates[index];
+ return {key:p.accountId,tempo:model.tempo,angle:model.angle,endings:model.endings,
+  questionPreference:model.questionPreference,phrasing:model.phrasing};
+}
+export function endingMarker(text:string):string{
+ const clean=text.replace(/<[^>]*>/g,"").trim().replace(/[\s.!?。！？~…ㅋㅋㅎㅎㅠㅜ]+$/gu,"");
+ const match=clean.match(/(겠습니다|습니다|입니다|했어요|겠어요|같아요|나요|인가요|까요|군요|네요|죠|거든요|더라고요|하더군요|합니다|해요|봐요|맞아요|싶어요|겠네요|입니다|어요|아요|예요|이에요|네요|겠죠|겠습니다|네요)$/u);
+ return match?.[1]||clean.slice(-3);
+}
+export function voiceCollision(candidate:string,prior:string[],speakerIsExpert=false):{collision:boolean;reason:string}{
+ if(speakerIsExpert)return {collision:false,reason:""};
+ const current=endingMarker(candidate);
+ const markers=prior.slice(-6).filter(x=>x.trim()).map(endingMarker);
+ if(!current||markers.length<2)return {collision:false,reason:""};
+ const recent=markers.slice(-4);
+ if(recent.filter(x=>x===current).length>=2)return {collision:true,reason:"ENDING_OVERUSED"};
+ const sentence=candidate.replace(/[\s.!?。！？~…]+/g,"").trim();
+ if(sentence.length>=10&&prior.slice(-8).some(x=>x.replace(/[\s.!?。！？~…]+/g,"").trim()===sentence))
+  return {collision:true,reason:"DUPLICATE"};
+ return {collision:false,reason:""};
+}
+export function personaVoicePrompt(p:VoiceCandidate,voice:VoiceProfile):string{
+ return [
+  "개별 계정 "+p.name+"의 발화 지침. 관리자가 저장한 개별 프롬프트를 최우선으로 해석합니다.",
+  "이 계정의 본래 성격·관점·관심사·어휘 습관을 우선하며 다른 계정의 어미를 모방하지 않습니다.",
+  "보조 기본 인상: "+voice.angle+" / "+voice.tempo+" / 질문 경향 "+voice.questionPreference+".",
+  "이 계정에 어울리는 말의 방식: "+voice.phrasing,
+  "기본 어미 참고(고정 목록 아님): "+voice.endings.join(", ")+". 모든 문장을 같은 어미로 끝내지 않습니다.",
+  "상황에 따라 평서·짧은 감탄·확인·질문을 선택합니다. 모든 계정이 무조건 '~네요', '~같아요', '~겠네요'로 끝나지 않게 합니다.",
+  "각 메시지는 완결된 자연어 문장입니다. 잘린 조각이나 화살표, 인용 표시 '<'로 끝내지 않습니다.",
+  "기본 길이·의견·감정은 인물마다 달라야 합니다. 다른 계정과 완벽히 겹치는 화법을 금지합니다.",
+  "대화 내용은 진짜 발언 맥락만 활용합니다. 신원, 거래 사실, 수익을 지어내지 않습니다."
+ ].join("\n");
+}
