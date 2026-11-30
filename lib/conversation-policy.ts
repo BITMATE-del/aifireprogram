@@ -9,8 +9,11 @@ export function eligibleConversationCandidates<T extends Candidate>(
   if(p.accountId===currentSpeaker)return false;
   const previous=lastSpoke.get(p.accountId);
   if(previous===undefined)return true;
-  if(step>=3)return true; // Re-entry into a bounded exchange is allowed.
-  return nowMs-previous>=participationCooldownMs(p.frequency);
+  // In a thread, different members can naturally answer one another within
+  // 12-45 seconds. Keep a short cross-thread rest but avoid applying a
+  // 3-minute new-topic cooldown to a direct follow-up.
+  const cooldown=step>1?(p.frequency==="quiet"?120000:30000):participationCooldownMs(p.frequency);
+  return nowMs-previous>=cooldown;
  });
 }
 export function selectConversationCandidates<T extends Candidate>(
