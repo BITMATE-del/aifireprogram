@@ -8,6 +8,7 @@ import {effectiveMasterPrompt} from "../../../lib/master-detailed";
 import {shouldReconsiderSilent} from "../../../lib/director-response-policy";
 import {GROUP_CHAT_STYLE_RULES,normalizeChatReply} from "../../../lib/chat-presentation";
 import {RECEIVER_VOICE_RULES,isPresenterVoiceForMember} from "../../../lib/receiver-voice";
+import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} from "../../../lib/followup-dialogue";
 import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
@@ -107,8 +108,16 @@ export async function POST(req:NextRequest){
     "모든 메시지에 반응할 필요는 없습니다. 전체 문맥을 먼저 읽고 정말 도움이 될 때만 decision=reply로 판단합니다.",
     "인사, 짧은 감탄, 이미 답이 나온 질문, 사람이 서로 대화 중인 경우는 decision=silent를 우선합니다.",
     "상황에 맞는 한 명만 우선 선택합니다. 서버가 실제 발송 후 별도의 판단 호출을 하므로 한 번에 1개의 발언만 반환하세요.",
-    "followUp=true라면 lastAiTurn에 대한 직접 반응이 정말 필요한지 재판단하세요. 기존 사람 질문에 처음부터 반복 대답하지 마세요.",
+    "followUp=true이면 먼저 지금까지의 대화에서 이번 답변이 전문가 원문에 답하는 것인지, 직전 AI 참여자의 의견을 받는 것인지 선택하세요. 둘 중 실제로 이어갈 가치가 있는 쪽을 선택하고 필요 없으면 침묵합니다.",
     "후속 턴은 이전 계정과 다른 계정만 후보로 전달됩니다. 구체적인 새 관점이 없다면 silent로 종료합니다.",
+    ...(followUp?[
+      "현재는 대화의 두 번째 이상 참여자입니다. 같은 전문가 원문을 처음부터 다시 요약하는 것은 피하세요. 직전 AI 발언(lastAiTurn)을 먼저 읽고 그 의견을 받아 자연스럽게 이어가는 방식도 검토하세요.",
+      FOLLOWUP_RELATION_GUIDANCE,
+      "PEER_ACK는 이유 없는 감탄사만 보내라는 뜻이 아닙니다. 예: 1번이 '실적이 먼저겠네요'라고 했다면 2번이 '맞아요 주가엔 기대감이 꽤 반영됐을 수도 있겠어요'처럼 특정 관점에 짧게 호응할 수 있습니다.",
+      "PEER_QUESTION은 앞선 AI가 구체적으로 말한 내용이 궁금할 때만 사용하고, PEER_DIFFERENT_VIEW는 다른 해석에 근거가 있을 때만 사용하세요.",
+      "관계는 출력의 followupRelation 값으로 SOURCE_REPLY | PEER_ACK | PEER_QUESTION | PEER_DIFFERENT_VIEW 중 하나를 지정하세요. 다른 참여 계정의 말을 그대로 반복하지 않습니다.",
+      "후속 한두 마디 반응에 장문의 새로운 분석이나 확인되지 않은 외부 정보를 억지로 덧붙이지 마세요."
+    ]:[]),
     `현재 세션의 최대 서로 다른 AI 발언 인원은 ${runtimeSettings.maxReplies}명입니다. 유용한 후속이 없다면 그 전에 종료합니다.`,
     `운영자가 설정한 최소 참여 목표는 ${runtimeSettings.minReplies}명이지만 가치 없는 발언을 채우기 위해 생성하지 마세요.`,
     `반응 예민도 ${runtimeSettings.sensitivityLevel}/10: ${SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]}. 1단계는 작은 유용한 정보도 검토하고 10단계는 뚜렷한 새 근거가 필요합니다. 대화를 억지로 이어가거나 확인되지 않은 수익과 사실을 만들지 않습니다.`,
@@ -128,7 +137,7 @@ export async function POST(req:NextRequest){
     "발언할 필요가 없다면 decision=\"silent\", turns=[]를 반환합니다. 필요한 경우에만 decision=\"reply\"를 반환합니다.",
     "자연스러운 존댓말을 유지하세요. 너무 딱딱한 공문체 대신 맥락에 맞는 문장을 쓰되 반말은 섞지 마세요.",
     "각 발언은 intent=INFORM|QUESTION|CLARIFY|AGREE_WITH_REASON|DISAGREE_WITH_REASON|ANSWER|ACKNOWLEDGE 중 하나를 가져야 합니다.",
-    '출력 JSON: {"decision":"silent|reply","reason":"운영자가 볼 짧은 한국어 근거","memorySummary":"최근 대화의 맥락 400자 이내","relevanceScore":50,"turns":[{"speakerId":"P1","intent":"ANSWER","text":"발언"}]}'
+    '출력 JSON: {"decision":"silent|reply","reason":"운영자가 볼 짧은 한국어 근거","memorySummary":"최근 대화의 맥락 400자 이내","relevanceScore":50,"followupRelation":"SOURCE_REPLY|PEER_ACK|PEER_QUESTION|PEER_DIFFERENT_VIEW","turns":[{"speakerId":"P1","intent":"ANSWER","text":"발언"}]}'
 
   ]:[];
   const description=[
@@ -197,7 +206,7 @@ export async function POST(req:NextRequest){
    }catch(error){console.error("AI usage ledger write failed",error instanceof Error?error.name:"unknown");}
   }
 
-  let parsed:{decision?:unknown;relevanceScore?:unknown;reason?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
+  let parsed:{decision?:unknown;relevanceScore?:unknown;reason?:unknown;followupRelation?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
   try{parsed=JSON.parse(result?.choices?.[0]?.message?.content||"{}")}catch{return NextResponse.json({error:"AI 응답 형식을 해석할 수 없습니다."},{status:502});}
   // The initial model regularly returns DIRECTOR_SILENT to substantive expert
   // briefings despite sensitivity 1-3. Perform one targeted SECOND evaluation,
@@ -355,6 +364,12 @@ export async function POST(req:NextRequest){
     console.info("AI discussion filtered", {reason,returned:rawTurns.length,rejectedSpeaker,rejectedRepeat,rejectedEmpty,rejectedRole});
     return NextResponse.json({mode:"ai",turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
   }
-  return NextResponse.json({mode:"ai",turns,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",relevanceScore,memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
+  const followupRelation=followUp?(isFollowupRelation(parsed.followupRelation)?parsed.followupRelation:"SOURCE_REPLY"):null;
+  if(followupRelation&&(!followupIsSubstantive(turns[0].text,followupRelation))){
+    return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"EMPTY_FOLLOWUP",
+     decisionReason:"실질적인 내용 없이 이어지는 후속 발언을 차단했습니다.",relevanceScore,
+     memorySummary:str(parsed.memorySummary,500)},{headers:{"Cache-Control":"no-store"}});
+  }
+  return NextResponse.json({mode:"ai",turns,followupRelation,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",relevanceScore,memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
  }catch{return NextResponse.json({error:"토론 생성 중 서버 오류가 발생했습니다."},{status:500})}
 }
