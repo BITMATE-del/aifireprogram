@@ -132,7 +132,11 @@ export async function GET(req:NextRequest){
     AND source_type='auto' AND status IN ('pending','sending','sent') AND created_at>now()-interval '15 minutes'
     GROUP BY account_id`,[chatId]);
   const lastSpoke=new Map(recent.rows.map((x:{account_id:string;last_at:Date})=>[x.account_id,new Date(x.last_at).getTime()]));
-  const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAi?.account_id||null,Date.now(),step);
+  const lastSentResult=await db.query(`SELECT account_id FROM moment_group_outbox
+    WHERE chat_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')
+    ORDER BY id DESC LIMIT 1`,[chatId]);
+  const lastAccount=lastAi?.account_id||lastSentResult.rows[0]?.account_id||null;
+  const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step);
   if(!candidates.length){
    await audit(db,chatId,session.id,step,"END","발언 가능한 다른 계정이 없거나 휴식 간격 미충족");
    await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]);
@@ -177,6 +181,18 @@ export async function GET(req:NextRequest){
     await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
       VALUES($1,$2,$3,'END',$4) ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step,reason]);
     await c.query("COMMIT");return respond({active:true,decision:"END",reason});
+   }
+   // Enforce a group-wide no-consecutive-identity rule in the same
+   // transaction as turn scheduling, even across different sessions.
+   const previous=await c.query(`SELECT account_id FROM moment_group_outbox
+     WHERE chat_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')
+     ORDER BY id DESC LIMIT 1`,[chatId]);
+   if(previous.rows[0]?.account_id===selected.accountId){
+    await c.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
+    await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
+      VALUES($1,$2,$3,'END','직전 발언 계정의 연속 메시지 차단') ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step]);
+    await c.query("COMMIT");
+    return respond({active:true,decision:"SILENT",reason:"same_account_as_last_speaker"});
    }
    const key="conversation:"+session.id+":turn:"+step;
    const queued=await c.query(`INSERT INTO moment_group_outbox
