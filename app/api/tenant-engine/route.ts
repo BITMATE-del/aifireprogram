@@ -87,10 +87,14 @@ export async function POST(req:NextRequest){
     if(body.enabled&&!data.assignments?.some(a=>a.groupId===chatId&&data.accounts?.some(u=>u.id===a.accountId&&u.enabled)))
      return respond({error:"그룹에 활성 텔레그램 계정을 먼저 배정하세요."},409);
     const recent=await auto.query("SELECT COALESCE(MAX(id),0)::bigint AS latest FROM moment_group_inbox WHERE chat_id=$1",[chatId]);
-    await auto.query(`INSERT INTO moment_auto_groups(chat_id,enabled,last_inbox_id,updated_at)
-     VALUES($1,$2,$3,now()) ON CONFLICT(chat_id) DO UPDATE SET enabled=$2,
+    const existing=await auto.query("SELECT disclosure_confirmed FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
+    const disclosureConfirmed=Boolean(existing.rows[0]?.disclosure_confirmed)||body.disclosureConfirmed===true;
+    if(body.enabled&&!disclosureConfirmed)return respond({error:"AI 참여 사실을 그룹 공지·계정 프로필에 고지한 뒤 확인해 주세요."},409);
+    await auto.query(`INSERT INTO moment_auto_groups(chat_id,enabled,disclosure_confirmed,last_inbox_id,updated_at)
+     VALUES($1,$2,$4,$3,now()) ON CONFLICT(chat_id) DO UPDATE SET enabled=$2,
+     disclosure_confirmed=moment_auto_groups.disclosure_confirmed OR $4::boolean,
      last_inbox_id=CASE WHEN moment_auto_groups.enabled THEN moment_auto_groups.last_inbox_id ELSE $3 END,updated_at=now()`,
-     [chatId,body.enabled,recent.rows[0].latest]);
+     [chatId,body.enabled,recent.rows[0].latest,disclosureConfirmed]);
     if(!body.enabled){
      await auto.query("UPDATE moment_group_outbox SET status='cancelled',completed_at=now() WHERE chat_id=$1 AND source_type='auto' AND status='pending'",[chatId]);
      await auto.query("UPDATE moment_conversation_sessions SET status='cancelled',updated_at=now() WHERE chat_id=$1 AND status IN ('observing','deciding','waiting','reevaluating')",[chatId]);
