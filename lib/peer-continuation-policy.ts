@@ -18,7 +18,7 @@ export function shouldReconsiderPeerSilence(input:{
  return input.followUp&&input.allowFollowups&&input.conversationStep>=2
   &&input.conversationStep<=Math.min(input.maxReplies,3)
   &&input.sensitivityLevel<=3&&input.lastAiText.trim().length>=8
-  &&input.decision==="silent"&&input.turnCount===0;
+  &&input.turnCount===0&&(input.decision==="silent"||input.decision==="reply"||input.decision===undefined);
 }
 export const PEER_DIALOGUE_RULES=[
  "후속 대화는 전문가에게 새로운 분석을 발표하는 경쟁이 아닙니다. 이전 AI의 구체적인 한 가지 생각에 대한 호응·보완·되물음이 답변 자체가 될 수 있습니다.",
