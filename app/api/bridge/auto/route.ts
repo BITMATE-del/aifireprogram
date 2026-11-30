@@ -4,6 +4,7 @@ import {autoDb} from "../../../../lib/auto-conversation";
 import {POST as generate} from "../../discussion/route";
 import {eligibleConversationCandidates,selectConversationCandidates} from "../../../../lib/conversation-policy";
 import {parseMasterPrompt} from "../../../../lib/master-persona";
+import {normalizeConversationSettings,nextConversationDelaySeconds} from "../../../../lib/conversation-settings";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -35,11 +36,12 @@ export async function GET(req:NextRequest){
  let task:"initial"|"followup"="initial";
  try{
   await client.query("BEGIN");
-  const config=await client.query("SELECT enabled,min_interval_seconds,last_inbox_id,last_generated_at FROM moment_auto_groups WHERE chat_id=$1 FOR UPDATE",[chatId]);
+  const config=await client.query("SELECT enabled,min_interval_seconds,last_inbox_id,last_generated_at,conversation_settings FROM moment_auto_groups WHERE chat_id=$1 FOR UPDATE",[chatId]);
+  const settings=normalizeConversationSettings(config.rows[0]?.conversation_settings);
   if(!config.rows[0]?.enabled){await client.query("COMMIT");return respond({active:false});}
   const stateResult=await client.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
   const state=stateResult.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[];conversationPrompt?:string}|undefined;
-  const master=typeof state?.conversationPrompt==="string"?parseMasterPrompt(state.conversationPrompt):null;
+  const master=typeof state?.conversationPrompt==="string"&&state.conversationPrompt.includes("[계정:")?parseMasterPrompt(state.conversationPrompt):null;
   const masterPeople=new Map((master?.errors.length===0?master.profiles:[]).map(x=>[x.accountId,x]));
   const registered=new Set((state?.accounts||[]).filter(x=>x.enabled!==false).map(x=>x.id));
   const heartbeats=await client.query("SELECT account_id FROM moment_telegram_heartbeats WHERE chat_id=$1 AND last_seen>now()-interval '90 seconds'",[chatId]);
@@ -80,14 +82,14 @@ export async function GET(req:NextRequest){
     if(last.rows[0]?.status==="pending"||last.rows[0]?.status==="sending"){
      await client.query("COMMIT");return respond({active:true,idle:"waiting_send"});
     }
-    if(last.rows[0]?.status!=="sent"||Number(session.turn_count)>=3){
+    if(last.rows[0]?.status!=="sent"||Number(session.turn_count)>=settings.maxReplies||!settings.allowFollowups){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
      await client.query("COMMIT");return respond({active:true,idle:"session_end"});
     }
     if(new Date(session.next_decision_at).getTime()>Date.now()){
      await client.query("COMMIT");return respond({active:true,idle:"waiting_context"});
     }
-    if(speakers.length<2){
+    if(speakers.length<=Number(session.turn_count)){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
      await client.query("COMMIT");return respond({active:true,idle:"no_other_speaker"});
     }
@@ -102,12 +104,12 @@ export async function GET(req:NextRequest){
     await client.query("COMMIT");return respond({active:true,idle:"no_new_message"});
    }
    const age=Date.now()-new Date(newest.observed_at).getTime();
-   if(age<10000){await client.query("COMMIT");return respond({active:true,idle:"observing"});}
-   if(age>180000){
+   if(age<settings.observeSeconds*1000){await client.query("COMMIT");return respond({active:true,idle:"observing"});}
+   if(age>settings.expirySeconds*1000){
     await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2 WHERE chat_id=$1",[chatId,newest.id]);
     await client.query("COMMIT");return respond({active:true,idle:"expired_inbox"});
    }
-   if(config.rows[0].last_generated_at&&Date.now()-new Date(config.rows[0].last_generated_at).getTime()<Number(config.rows[0].min_interval_seconds)*1000){
+   if(config.rows[0].last_generated_at&&Date.now()-new Date(config.rows[0].last_generated_at).getTime()<settings.groupCooldownSeconds*1000){
     await client.query("COMMIT");return respond({active:true,idle:"group_cooldown"});
    }
    const created=await client.query(`INSERT INTO moment_conversation_sessions(chat_id,root_inbox_id,last_human_inbox_id,status)
@@ -136,7 +138,12 @@ export async function GET(req:NextRequest){
     WHERE chat_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')
     ORDER BY id DESC LIMIT 1`,[chatId]);
   const lastAccount=lastAi?.account_id||lastSentResult.rows[0]?.account_id||null;
-  const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step);
+  const alreadyInConversation=await db.query(`SELECT DISTINCT account_id FROM moment_group_outbox
+    WHERE conversation_session_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')`,[session.id]);
+  const spoken=new Set(alreadyInConversation.rows.map((x:{account_id:string})=>x.account_id));
+  // Participant count means different AI accounts, not a repeated A-B-A loop.
+  const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step)
+   .filter(p=>!spoken.has(p.accountId));
   if(!candidates.length){
    await audit(db,chatId,session.id,step,"END","발언 가능한 다른 계정이 없거나 휴식 간격 미충족");
    await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]);
@@ -155,6 +162,7 @@ export async function GET(req:NextRequest){
    groupId:chatId,topic:candidate.body,humanMessage:candidate.body,
    inboxMessageId:candidate.id,credentialAccountId:accountId,personas:focusSpeakers,
    groupMemory:memory.rows[0]?.summary||"",
+   conversationSettings:settings,
    accountPriorMessages:prior.rows.slice(0,14).map((x:{account_id:string;body:string})=>({accountId:x.account_id,text:String(x.body).slice(0,200)}))
   };
   const response=await generate(new NextRequest("https://internal.moment.invalid/api/discussion",{
@@ -176,7 +184,7 @@ export async function GET(req:NextRequest){
     await c.query("UPDATE moment_conversation_sessions SET status='cancelled',updated_at=now() WHERE id=$1",[session.id]);
     await c.query("COMMIT");return respond({active:false,decision:"CANCEL"});
    }
-   if(!selected||!first||step>3){
+   if(!selected||!first||step>settings.maxReplies){
     await c.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
     await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
       VALUES($1,$2,$3,'END',$4) ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step,reason]);
@@ -202,8 +210,8 @@ export async function GET(req:NextRequest){
      session.id,lastAi?.id||null,first.intent||"ANSWER",step]);
    if(!queued.rowCount)throw Error("conversation turn already scheduled");
    await c.query(`UPDATE moment_conversation_sessions SET status='waiting',turn_count=$2,last_outbox_id=$3,
-     next_decision_at=now()+interval '12 seconds',updated_at=now() WHERE id=$1`,
-     [session.id,step,queued.rows[0].id]);
+     next_decision_at=now()+($4::integer * interval '1 second'),updated_at=now() WHERE id=$1`,
+     [session.id,step,queued.rows[0].id,nextConversationDelaySeconds(settings,Number(queued.rows[0].id))]);
    await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason,selected_account)
      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(session_id,turn_step) DO NOTHING`,
      [chatId,session.id,step,step===1?"SPEAK":"EXCHANGE",reason,selected.accountId]);
