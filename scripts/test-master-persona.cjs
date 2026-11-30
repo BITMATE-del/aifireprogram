@@ -34,3 +34,6 @@ console.log("PASS: fifty identities parsed without overlap");
 const discussionSource=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
 assert.match(discussionSource,/v\.slice\(0,100\)\.filter/);
 console.log("PASS: discussion API accepts the complete 50-account persona roster");
+
+assert.match(discussionSource,/P\?0\*\(\\d\{1,3\}\)/);
+console.log("PASS: speaker P100 can be resolved in a full 100-account roster");
