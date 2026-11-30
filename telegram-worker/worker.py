@@ -218,18 +218,18 @@ async def run():
                             now_diag=asyncio.get_running_loop().time()
                             previous=group_diagnostic_seen.get(chat_id)
                             if not previous or now_diag-previous[0]>=90:
-                                status=await bridge_json(session,"GET","/api/auto-conversation",params={"chatId":str(chat_id)})
+                                status=await bridge_json(session,"GET","/api/bridge/auto",params={"accountId":connection.account_id,"chatId":str(chat_id),"diagnostic":"1"})
                                 if isinstance(status,dict):
-                                    diag=status.get("diagnostic") or {}
+                                    diag=status
                                     marker="|".join(str(v or "") for v in [
                                         status.get("lastDecisionStatus"),status.get("lastError"),
-                                        diag.get("state"),decision.get("idle")])
+                                        diag.get("lastPollStatus"),decision.get("idle")])
                                     if not previous or marker!=previous[1] or now_diag-previous[0]>=300:
-                                        log.info("Director diagnostic; group=%s active=%s idle=%s last=%s diagnostic=%s assigned=%s online=%s personas=%s apiKey=%s error=%s",
+                                        log.info("Director diagnostic; group=%s active=%s idle=%s last=%s diagnostic=%s assigned=%s online=%s personas=%s inboxLatest/processed=%s error=%s",
                                             chat_id,decision.get("active"),decision.get("idle"),
-                                            status.get("lastDecisionStatus"),diag.get("state"),
+                                            status.get("lastDecisionStatus"),diag.get("lastPollStatus"),
                                             diag.get("assigned"),diag.get("online"),
-                                            diag.get("withPersona"),diag.get("hasAiKey"),
+                                            diag.get("withPersona"),str(diag.get("latestInboxId"))+"/"+str(diag.get("lastProcessedInboxId")),
                                             str(status.get("lastError") or "")[:140])
                                     group_diagnostic_seen[chat_id]=(now_diag,marker)
                         await deliver_approved(session,connection,chat_id)
