@@ -57,7 +57,7 @@ export function voiceCollision(candidate:string,prior:string[],speakerIsExpert=f
  const recent=markers.slice(-4);
  const register=endingRegister(candidate);
  const recentRegisters=prior.slice(-4).map(endingRegister);
- if(register==="formal"&&recentRegisters.filter(x=>x==="formal").length>=2)
+ if(register==="formal"&&recentRegisters.length>=4&&recentRegisters.filter(x=>x==="formal").length>=3)
   return {collision:true,reason:"FORMAL_REGISTER_OVERUSED"};
  if(recent.filter(x=>x===current).length>=2)return {collision:true,reason:"ENDING_OVERUSED"};
  const sentence=candidate.replace(/[\s.!?。！？~…]+/g,"").trim();
@@ -74,6 +74,11 @@ export function personaVoicePrompt(p:VoiceCandidate,voice:VoiceProfile):string{
   "기본 어미 참고(고정 목록 아님): "+voice.endings.join(", ")+". 모든 문장을 같은 어미로 끝내지 않습니다.",
   "상황에 따라 평서·짧은 감탄·확인·질문을 선택하고, 계정마다 존댓말 어미와 문장 길이를 달리합니다. 같은 계정의 개성을 유지하며 모든 참여자의 종결 표현을 일괄적으로 통일하지 않습니다.",
   "일반 참여자 메시지가 매번 ~다, ~습니다, ~했습니다처럼 보고서체로 끝나지 않게 합니다. 기존 개인 프롬프트에서 지정한 말투가 최우선이며 존댓말의 리듬을 인물마다 다르게 적용합니다.",
+  "개별적인 말버릇은 억지 오타나 같은 어미 강제가 아니라 문장 리듬, 공감·질문·관망·경계의 빈도와 상황별 감정 온도에서 드러납니다.",
+  "감사 표현에도 '수고하셨어요', '고생 많으셨어요', '덕분에 도움이 됐어요', '오늘 설명 잘 들었어요' 등 자연스러운 표현 차이가 있지만 이 예문을 복사하지 말고 실제 대화와 개인 설정에 맞게 새로 표현합니다.",
+  "격식체 '했습니다'나 '합니다'는 금지가 아닙니다. 상황에 맞게 쓰되 모든 AI 계정이 같은 공문식 구문을 이어서 사용하지 않습니다.",
+  "매 대화마다 반드시 감사하거나 프로님을 칭찬할 필요는 없습니다. 당일 주제나 분위기와 관련이 없으면 조용히 듣는 것이 더 낫습니다.",
+  "일반 채팅 문장 끝의 습관적인 마침표(.)는 생략하되 질문의 물음표, 감정의 느낌표·말줄임표는 실제 필요할 때만 사용합니다.",
   "기본 길이·의견·감정은 인물마다 달라야 합니다. 다른 계정과 완벽히 겹치는 화법을 금지합니다.",
   "대화 내용은 진짜 발언 맥락만 활용합니다. 신원, 거래 사실, 수익을 지어내지 않습니다."
  ].join("\n");
