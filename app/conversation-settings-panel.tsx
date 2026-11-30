@@ -11,7 +11,8 @@ export default function ConversationSettingsPanel({chatId,settings,onSaved}:Prop
  const [draft,setDraft]=useState<ConversationSettings>(defaults);
  const [saving,setSaving]=useState(false);
  const [notice,setNotice]=useState("");
- useEffect(()=>{setDraft(settings||defaults);setNotice("");},[chatId,settings]);
+ const settingsSignature=JSON.stringify(settings||defaults);
+ useEffect(()=>{setDraft(settings||defaults);setNotice("");},[chatId,settingsSignature]);
  const update=<K extends keyof ConversationSettings>(key:K,value:ConversationSettings[K])=>setDraft(old=>({...old,[key]:value}));
  const field=(title:string,key:keyof ConversationSettings,min:number,max:number,suffix="초")=>
   <label style={{display:"grid",gap:6}} key={key}><span>{title}</span><input type="number" min={min} max={max} step={1}
