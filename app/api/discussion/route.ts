@@ -3,7 +3,7 @@ import {effectiveAccountSecret} from "../../../lib/credential-vault";
 import {recordUsage} from "../../../lib/ai-usage";
 import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
-import {workspaceKeyForChat} from "../../../lib/tenant-workspace";
+import {workspaceKeyForChat,tenantOwnerForChat} from "../../../lib/tenant-workspace";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
 import {effectiveMasterPrompt} from "../../../lib/master-detailed";
 import {shouldReconsiderSilent} from "../../../lib/director-response-policy";
@@ -91,7 +91,7 @@ export async function POST(req:NextRequest){
     break;
    }catch{continue;}
   }
-  if(!key){
+  if(!key&&!(await tenantOwnerForChat(groupId))){
    try{
     const shared=process.env.OPENAI_API_KEY||null;
     if(shared){
