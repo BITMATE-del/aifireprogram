@@ -1,5 +1,5 @@
 import {Pool} from "pg";
-type DbState={accounts:unknown[];groups:unknown[];people:unknown[];assignments:unknown[];messages:unknown[];activeGroup:string};
+type DbState={accounts:unknown[];groups:unknown[];people:unknown[];assignments:unknown[];messages:unknown[];activeGroup:string;conversationPrompt?:string};
 const url=process.env.DATABASE_URL;
 const pool=url?new Pool({connectionString:url,max:5,idleTimeoutMillis:15000,connectionTimeoutMillis:5000}):null;
 let ready:Promise<void>|null=null;
@@ -27,5 +27,6 @@ export function validateState(raw:unknown):DbState|null {
   if(r[key].some((item:unknown)=>!item||typeof item!=="object"||Array.isArray(item)))return null;
  }
  if(typeof r.activeGroup!=="string"||r.activeGroup.length>150)return null;
+ if(r.conversationPrompt!==undefined&&(typeof r.conversationPrompt!=="string"||r.conversationPrompt.length>20000))return null;
  return r as DbState;
 }
