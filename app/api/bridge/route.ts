@@ -1,6 +1,7 @@
 import {NextRequest,NextResponse} from "next/server";
 import {isAllowedGroup,authorizedBridge,bridgeDatabase,safeAccountId,safeChatId} from "../../../lib/group-bridge";
 import {autoDb} from "../../../lib/auto-conversation";
+import {normalizeConversationSettings,nextConversationDelaySeconds} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const reply=(data:unknown,status=200)=>NextResponse.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -47,10 +48,14 @@ export async function POST(req:NextRequest){
      WHERE id=$4 AND account_id=$5 AND chat_id=$6 AND status='sending'
      RETURNING id,conversation_session_id`,[sent?"sent":"failed",sent&&Number.isSafeInteger(sentId)?sentId:null,sent?null:String(body.error||"전송 실패").slice(0,300),jobId,accountId,chatId]);
     if(r.rows[0]?.conversation_session_id){
+     const config=await client.query("SELECT conversation_settings FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
+     const settings=normalizeConversationSettings(config.rows[0]?.conversation_settings);
+     const delay=nextConversationDelaySeconds(settings,jobId);
      await client.query(`UPDATE moment_conversation_sessions SET
-       next_decision_at=now()+interval '12 seconds',status=CASE WHEN $2::boolean THEN 'waiting' ELSE 'ended' END,
+       next_decision_at=now()+($4::integer * interval '1 second'),
+       status=CASE WHEN $2::boolean THEN 'waiting' ELSE 'ended' END,
        updated_at=now() WHERE id=$1 AND last_outbox_id=$3 AND status='waiting'`,
-       [r.rows[0].conversation_session_id,sent,jobId]);
+       [r.rows[0].conversation_session_id,sent,jobId,delay]);
     }
     await client.query("COMMIT");
     return reply({ok:r.rowCount===1});
