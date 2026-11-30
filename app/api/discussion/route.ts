@@ -4,6 +4,7 @@ import {recordUsage} from "../../../lib/ai-usage";
 import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
+import {effectiveMasterPrompt} from "../../../lib/master-detailed";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
 type Turn={speakerId:string;speaker:string;text:string};
@@ -33,7 +34,7 @@ export async function POST(req:NextRequest){
     if(saved){
      // Legacy combined prompts are supported; new master prompts contain only common rules.
      const compiled=saved.includes("[계정:")?parseMasterPrompt(saved):null;
-     communityStyleNotes=(compiled&&compiled.profiles.length?compiled.rules:saved).slice(0,5500);
+     communityStyleNotes=effectiveMasterPrompt(compiled&&compiled.profiles.length?compiled.rules:saved).slice(0,18000);
     }
     // Interleave real member messages and previously sent AI messages in Telegram
     // order so the next response can continue the actual group conversation.
@@ -54,6 +55,7 @@ export async function POST(req:NextRequest){
     if(recent.rowCount)history=recent.rows.map((r:{speaker:string;text:string})=>({speaker:str(r.speaker,60),text:str(r.text,600)}));
    }catch{ /* keep manual test available if the real inbox is not ready */ }
   }
+  if(!communityStyleNotes)communityStyleNotes=effectiveMasterPrompt("");
   if(!groupId||!/^-?\d{1,20}$/.test(groupId)||!(await isAllowedGroup(groupId)))return NextResponse.json({error:"실제 연결이 허용된 텔레그램 그룹에서만 AI 대화가 가능합니다."},{status:403});
   if(!topic||people.length<1)return NextResponse.json({error:"실제 그룹 메시지와 배정된 AI 페르소나가 필요합니다."},{status:400});
   const preferred=str(input?.credentialAccountId,120);
