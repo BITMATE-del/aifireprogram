@@ -220,3 +220,36 @@ check("Telegram HTML-grounded member messages are short and professional reports
  assert.ok(route.includes("GROUP_CHAT_STYLE_RULES"));
  assert.ok(route.includes("normalizeChatReply(str(reply.text"));
 });
+
+const nineExportSource=fs.readFileSync(path.join(__dirname,"..","lib","telegram-dialogue-engine.ts"),"utf8");
+const nineExportModule=ts.transpileModule(nineExportSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const nineExport={};vm.runInNewContext(nineExportModule,{exports:nineExport,module:{exports:nineExport}});
+check("nine HTML exports become aggregate defaults, not raw private chat or human identities",()=>{
+ assert.equal(nineExport.TELEGRAM_DIALOGUE_BASELINE.files,9);
+ assert.equal(nineExport.TELEGRAM_DIALOGUE_BASELINE.totalMessages,7582);
+ assert.equal(nineExport.TELEGRAM_DIALOGUE_BASELINE.memberMessages,6419);
+ assert.equal(nineExport.TELEGRAM_DIALOGUE_BASELINE.expertMessages,893);
+ assert.ok(!nineExportSource.includes("돈많은백수"));
+ assert.ok(!nineExportSource.includes("최석준 프로"));
+});
+check("nine-export dialogue engine distinguishes report, question, acknowledgement, and unsafe borrowing",()=>{
+ assert.equal(nineExport.classifyDialogueMessage("감사합니다"),"ack");
+ assert.equal(nineExport.classifyDialogueMessage("삼성전자 오늘 주가는 어떻게 보시나요?"),"question");
+ assert.equal(nineExport.classifyDialogueMessage("오늘 반도체 업황을 분석해보겠습니다. 향후 실적이 개선되는지 확인하고 이 흐름이 주가에 얼마나 반영되었는지 판단할 필요가 있습니다."),"market_report");
+ assert.equal(nineExport.classifyDialogueMessage("집담보로 대출받아서 몰빵하겠습니다"),"risk");
+ assert.equal(nineExport.classifyDialogueMessage("오늘 저녁 식사는 드셨어요"),"social");
+ const context=nineExport.analyzeDialogue("집담보로 대출받아서 몰빵하겠습니다",[],false);
+ assert.equal(context.kind,"risk");
+ assert.ok(context.contextNotes.join(" ").includes("칭찬하거나 성공담처럼"));
+});
+check("nine-export context controls live AI prompt while preserving existing persona rules",()=>{
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(discussion.includes("analyzeDialogue(human||topic,history,false)"));
+ assert.ok(discussion.includes("buildTelegramDialogueInstructions(dialogueAnalysis)"));
+ assert.ok(discussion.includes("dialogueEngineRules,"));
+ assert.ok(discussion.includes("personalPrompt:p.prompt"));
+ assert.ok(discussion.includes("normalizeChatReply("));
+ const cfg=nineExport.analyzeDialogue("삼성전자 주가에 대한 전망은 실적 변화에 달려 있습니다. 시장 기대가 얼마나 선반영되어 있는지를 확인할 필요가 있습니다.",[],false);
+ assert.ok(nineExport.buildTelegramDialogueInstructions(cfg).includes("7,582")===false);
+ assert.ok(nineExport.buildTelegramDialogueInstructions(cfg).includes("6,419"));
+});
