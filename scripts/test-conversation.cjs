@@ -181,3 +181,23 @@ check("unread inbox cursor is used directly to discover new human messages",()=>
  assert.ok(bridge.includes("const fresh=pending.rows[0]"));
  assert.ok(bridge.includes("[chatId,fresh.id]"));
 });
+
+const rethinkSource=fs.readFileSync(path.join(__dirname,"..","lib","director-response-policy.ts"),"utf8");
+const rethinkModule=ts.transpileModule(rethinkSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const reconsider={};vm.runInNewContext(rethinkModule,{exports:reconsider,module:{exports:reconsider}});
+check("sensitivity 2 re-evaluates informative market briefings, not generic chat",()=>{
+ const report="여러분 오늘은 삼성전자와 반도체 업황에 관한 흐름을 분석하겠습니다. 기업의 실적 개선 기대와 수급 변화가 주가에 영향을 줄 수 있습니다.";
+ const opts={director:true,followUp:false,sensitivityLevel:2,message:report,firstDecision:"silent",firstTurns:0};
+ assert.equal(reconsider.shouldReconsiderSilent(opts),true);
+ assert.equal(reconsider.shouldReconsiderSilent({...opts,sensitivityLevel:5}),false);
+ assert.equal(reconsider.shouldReconsiderSilent({...opts,followUp:true}),false);
+ assert.equal(reconsider.shouldReconsiderSilent({...opts,message:"안녕하세요. 좋은 하루!"}),false);
+ assert.equal(reconsider.shouldReconsiderSilent({...opts,firstTurns:1}),false);
+});
+check("reconsideration uses one bounded AI call and still passes dedup and safety filters",()=>{
+ const route=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(route.includes("shouldReconsiderSilent({director:directorMode"));
+ assert.ok(route.includes("AbortSignal.timeout(18000)"));
+ assert.ok(route.includes('if(next&&next.decision==="reply"'));
+ assert.ok(route.indexOf("shouldReconsiderSilent({director:directorMode")<route.indexOf("const normalize=(v:string)"));
+});
