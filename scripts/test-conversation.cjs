@@ -496,3 +496,33 @@ check("natural style switches with actual social situation, not identical praise
  assert.ok(route.includes("followupRelation:parsed.followupRelation,flowPlan,dialogueDirective,chatMoment,socialStyle"));
  assert.ok(route.includes("recentMessages:history.slice(-5),chatMoment,socialStyle"));
 });
+
+const socialReactionSrc=fs.readFileSync(path.join(__dirname,"..","lib","social-reaction-policy.ts"),"utf8");
+const socialReactionJS=ts.transpileModule(socialReactionSrc,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const socialReaction={};vm.runInNewContext(socialReactionJS,{exports:socialReaction,module:{exports:socialReaction}});
+check("sensitive mode recognizes real greetings and farewell as possible one-turn reactions",()=>{
+ assert.equal(socialReaction.shouldConsiderSocialReply({sensitivityLevel:2,followUp:false,
+  moment:"FAREWELL",kind:"social",message:"금일 수고하셨습니다. 내일 뵙겠습니다"}),true);
+ assert.equal(socialReaction.shouldConsiderSocialReply({sensitivityLevel:3,followUp:false,
+  moment:"APPRECIATION",kind:"ack",message:"오늘 설명 감사해요"}),true);
+ assert.equal(socialReaction.shouldConsiderSocialReply({sensitivityLevel:6,followUp:false,
+  moment:"FAREWELL",kind:"social",message:"오늘은 여기까지 마무리하겠습니다"}),false);
+ assert.equal(socialReaction.shouldConsiderSocialReply({sensitivityLevel:1,followUp:true,
+  moment:"FAREWELL",kind:"social",message:"오늘은 여기까지 마무리하겠습니다"}),false);
+ assert.equal(socialReaction.shouldReconsiderSocialSilence({sensitivityLevel:2,followUp:false,
+  isSocial:true,decision:"silent",turnCount:0}),true);
+ assert.equal(socialReaction.shouldReconsiderSocialSilence({sensitivityLevel:2,followUp:false,
+  isSocial:true,decision:"reply",turnCount:1}),false);
+});
+check("close signs remain silent by default but responsive setting may evaluate one greeting",()=>{
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(api.includes('&&!socialReplyEligible){'));
+ assert.ok(api.includes('||reconsiderSocial){'));
+ assert.ok(api.includes("SOCIAL_DECISION_RULES"));
+ const flowSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-flow-planner.ts"),"utf8");
+ assert.ok(flowSource.includes("shouldAvoidArtificialContinuation:closing"));
+ const flow=incrementalFlow.planConversationFlow({root:"삼성전자 거래량이 바뀌었습니다",history:[
+  {speaker:"전문가",text:"삼성전자 시황"},{speaker:"전문가",text:"거래량 이야기"}],followUp:false});
+ assert.equal(flow.samePresenterSequence,true);
+ assert.equal(flow.shouldAvoidArtificialContinuation,false);
+});
