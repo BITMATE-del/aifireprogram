@@ -173,3 +173,11 @@ check("operator group screen diagnoses key, persona and active account availabil
  assert.ok(api.includes("unprocessedMessages"));
  assert.ok(screen.includes("자동 반응 연결 진단"));
 });
+
+check("unread inbox cursor is used directly to discover new human messages",()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(bridge.includes("WHERE chat_id=$1 AND id>$2::bigint"));
+ assert.ok(bridge.includes("ORDER BY id DESC LIMIT 1"));
+ assert.ok(bridge.includes("const fresh=pending.rows[0]"));
+ assert.ok(bridge.includes("[chatId,fresh.id]"));
+});
