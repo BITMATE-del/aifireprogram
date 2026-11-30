@@ -140,23 +140,31 @@ export async function GET(req:NextRequest){
    }
   }
   if(!session){
-   if(!newest||BigInt(newest.id)<=BigInt(String(config.rows[0].last_inbox_id))){
-    await markPoll(client,chatId,"no_new_message");await client.query("COMMIT");return respond({active:true,idle:"no_new_message"});
+   // Select unread messages using the persisted cursor itself rather than
+   // relying on a separately fetched latest row. This prevents the worker
+   // from reporting 'no_new_message' while unread inbox IDs still exist.
+   const pending=await client.query(`SELECT id::text,message_id::text,body,observed_at
+     FROM moment_group_inbox WHERE chat_id=$1 AND id>$2::bigint
+     ORDER BY id DESC LIMIT 1`,[chatId,String(config.rows[0].last_inbox_id||0)]);
+   const fresh=pending.rows[0] as Inbox|undefined;
+   if(!fresh){
+    await markPoll(client,chatId,"no_new_message");await client.query("COMMIT");
+    return respond({active:true,idle:"no_new_message"});
    }
-   const age=Date.now()-new Date(newest.observed_at).getTime();
+   const age=Date.now()-new Date(fresh.observed_at).getTime();
    if(age<settings.observeSeconds*1000){await markPoll(client,chatId,"observing");await client.query("COMMIT");return respond({active:true,idle:"observing"});}
    if(age>settings.expirySeconds*1000){
-    await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2 WHERE chat_id=$1",[chatId,newest.id]);
+    await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2 WHERE chat_id=$1",[chatId,fresh.id]);
     await markPoll(client,chatId,"expired_inbox");await client.query("COMMIT");return respond({active:true,idle:"expired_inbox"});
    }
    if(config.rows[0].last_generated_at&&Date.now()-new Date(config.rows[0].last_generated_at).getTime()<settings.groupCooldownSeconds*1000){
     await markPoll(client,chatId,"group_cooldown");await client.query("COMMIT");return respond({active:true,idle:"group_cooldown"});
    }
    const created=await client.query(`INSERT INTO moment_conversation_sessions(chat_id,root_inbox_id,last_human_inbox_id,status)
-     VALUES($1,$2,$2,'deciding') ON CONFLICT(chat_id,root_inbox_id) DO NOTHING RETURNING id::text`,[chatId,newest.id]);
+     VALUES($1,$2,$2,'deciding') ON CONFLICT(chat_id,root_inbox_id) DO NOTHING RETURNING id::text`,[chatId,fresh.id]);
    if(!created.rowCount){await markPoll(client,chatId,"previously_evaluated");await client.query("COMMIT");return respond({active:true,idle:"previously_evaluated"});}
-   session={id:created.rows[0].id,root_inbox_id:newest.id,last_human_inbox_id:newest.id,turn_count:0,last_outbox_id:null,status:"deciding",next_decision_at:new Date().toISOString()};
-   await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2,last_generated_at=now(),last_error=NULL WHERE chat_id=$1",[chatId,newest.id]);
+   session={id:created.rows[0].id,root_inbox_id:fresh.id,last_human_inbox_id:fresh.id,turn_count:0,last_outbox_id:null,status:"deciding",next_decision_at:new Date().toISOString()};
+   await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2,last_generated_at=now(),last_error=NULL WHERE chat_id=$1",[chatId,fresh.id]);
   }
   candidate=(await client.query("SELECT id::text,message_id::text,body,observed_at FROM moment_group_inbox WHERE id=$1 AND chat_id=$2",[session.root_inbox_id,chatId])).rows[0] as Inbox|undefined||null;
   if(!candidate){await client.query("UPDATE moment_conversation_sessions SET status='ended' WHERE id=$1",[session.id]);await markPoll(client,chatId,"missing_original");await client.query("COMMIT");return respond({active:true,idle:"missing_original"});}
