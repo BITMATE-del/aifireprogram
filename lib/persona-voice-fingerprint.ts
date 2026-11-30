@@ -13,10 +13,10 @@ export type VoiceCandidate={accountId:string;name:string;role:string;style:strin
 const templates=[
  {tempo:"conversational",angle:"curious",endings:["궁금해요","인가요","군요"],questionPreference:"situational",phrasing:"모르는 지점을 짧게 확인합니다. 필요 없는 질문으로 끝내지 않습니다."},
  {tempo:"brief",angle:"pragmatic",endings:["같아요","겠어요","죠"],questionPreference:"rare",phrasing:"조건이나 결과 한 가지만 담백하게 짚습니다. 장황한 설명을 피합니다."},
- {tempo:"brief",angle:"reserved",endings:["그렇군요","겠습니다","네요"],questionPreference:"rare",phrasing:"주로 듣고 한마디만 보탭니다. 반응을 억지로 길게 늘리지 않습니다."},
- {tempo:"deliberate",angle:"skeptical",endings:["아닐까요","봐야겠어요","싶습니다"],questionPreference:"occasional",phrasing:"낙관을 무조건 수용하지 않고 한 가지 조건을 조심스럽게 되짚습니다."},
+ {tempo:"brief",angle:"reserved",endings:["그렇군요","네요","좀 더 볼게요"],questionPreference:"rare",phrasing:"주로 듣고 한마디만 보탭니다. 반응을 억지로 길게 늘리지 않습니다."},
+ {tempo:"deliberate",angle:"skeptical",endings:["아닐까요","봐야겠어요","싶어요"],questionPreference:"occasional",phrasing:"낙관을 무조건 수용하지 않고 한 가지 조건을 조심스럽게 되짚습니다."},
  {tempo:"conversational",angle:"warm",endings:["좋겠어요","그렇네요","맞아요"],questionPreference:"occasional",phrasing:"친근하게 받아주되 맥락 없는 칭찬·감사는 피합니다."},
- {tempo:"deliberate",angle:"observant",endings:["보이네요","것 같습니다","겠네요"],questionPreference:"rare",phrasing:"속도를 늦추고 놓치기 쉬운 관찰 한 가지만 남깁니다."}
+ {tempo:"deliberate",angle:"observant",endings:["보이네요","것 같아요","겠죠"],questionPreference:"rare",phrasing:"속도를 늦추고 놓치기 쉬운 관찰 한 가지만 남깁니다."}
 ] as const;
 function hash(v:string){let h=2166136261;for(const c of v){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0;}
 function descriptiveIndex(p:VoiceCandidate):number|null{
@@ -41,12 +41,24 @@ export function endingMarker(text:string):string{
  const match=clean.match(/(겠습니다|습니다|입니다|했어요|겠어요|같아요|나요|인가요|까요|군요|네요|죠|거든요|더라고요|하더군요|합니다|해요|봐요|맞아요|싶어요|겠네요|입니다|어요|아요|예요|이에요|네요|겠죠|겠습니다|네요)$/u);
  return match?.[1]||clean.slice(-3);
 }
+export function endingRegister(text:string):"formal"|"casual_politely"|"question"|"short"|"other"{
+ const t=text.replace(/[\s.!?。！？~…ㅋㅋㅎㅎㅠㅜ]+$/gu,"").trim();
+ if(!t)return "other";
+ if(/(?:습니까|인가요|나요|까요)$/.test(t))return "question";
+ if(/(?:했습니다|하였습니다|됩니다|합니다|입니다|습니다|드립니다|겠습니다|였습니다)$/.test(t))return "formal";
+ if(/(?:네요|군요|죠|거든요|더라고요|해요|어요|아요|예요|이에요|같아요|겠어요|봐요|싶어요)$/.test(t))return "casual_politely";
+ return t.length<=15?"short":"other";
+}
 export function voiceCollision(candidate:string,prior:string[],speakerIsExpert=false):{collision:boolean;reason:string}{
  if(speakerIsExpert)return {collision:false,reason:""};
  const current=endingMarker(candidate);
  const markers=prior.slice(-6).filter(x=>x.trim()).map(endingMarker);
  if(!current||markers.length<2)return {collision:false,reason:""};
  const recent=markers.slice(-4);
+ const register=endingRegister(candidate);
+ const recentRegisters=prior.slice(-4).map(endingRegister);
+ if(register==="formal"&&recentRegisters.filter(x=>x==="formal").length>=2)
+  return {collision:true,reason:"FORMAL_REGISTER_OVERUSED"};
  if(recent.filter(x=>x===current).length>=2)return {collision:true,reason:"ENDING_OVERUSED"};
  const sentence=candidate.replace(/[\s.!?。！？~…]+/g,"").trim();
  if(sentence.length>=10&&prior.slice(-8).some(x=>x.replace(/[\s.!?。！？~…]+/g,"").trim()===sentence))
@@ -60,8 +72,8 @@ export function personaVoicePrompt(p:VoiceCandidate,voice:VoiceProfile):string{
   "보조 기본 인상: "+voice.angle+" / "+voice.tempo+" / 질문 경향 "+voice.questionPreference+".",
   "이 계정에 어울리는 말의 방식: "+voice.phrasing,
   "기본 어미 참고(고정 목록 아님): "+voice.endings.join(", ")+". 모든 문장을 같은 어미로 끝내지 않습니다.",
-  "상황에 따라 평서·짧은 감탄·확인·질문을 선택합니다. 모든 계정이 무조건 '~네요', '~같아요', '~겠네요'로 끝나지 않게 합니다.",
-  "각 메시지는 완결된 자연어 문장입니다. 잘린 조각이나 화살표, 인용 표시 '<'로 끝내지 않습니다.",
+  "상황에 따라 평서·짧은 감탄·확인·질문을 선택하고, 계정마다 존댓말 어미와 문장 길이를 달리합니다. 같은 계정의 개성을 유지하며 모든 참여자의 종결 표현을 일괄적으로 통일하지 않습니다.",
+  "일반 참여자 메시지가 매번 ~다, ~습니다, ~했습니다처럼 보고서체로 끝나지 않게 합니다. 기존 개인 프롬프트에서 지정한 말투가 최우선이며 존댓말의 리듬을 인물마다 다르게 적용합니다.",
   "기본 길이·의견·감정은 인물마다 달라야 합니다. 다른 계정과 완벽히 겹치는 화법을 금지합니다.",
   "대화 내용은 진짜 발언 맥락만 활용합니다. 신원, 거래 사실, 수익을 지어내지 않습니다."
  ].join("\n");
