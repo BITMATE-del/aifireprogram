@@ -15,6 +15,7 @@ import {planConversationFlow,flowInstructions} from "../../../lib/conversation-f
 import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-orchestrator-v3";
 import {peerSensitivityThreshold,shouldReconsiderPeerSilence,PEER_DIALOGUE_RULES} from "../../../lib/peer-continuation-policy";
 import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
+import {classifyChatMoment,chatMomentPrompt} from "../../../lib/conversation-moment";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -108,6 +109,8 @@ export async function POST(req:NextRequest){
   const flowPlan=planConversationFlow({root:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,followUp});
   const flowRules=flowInstructions(flowPlan);
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
+  const chatMoment=classifyChatMoment(human||topic,history.slice(-2).map(x=>x.text).join(" "));
+  const socialStyle=chatMomentPrompt(chatMoment);
   const orchestrationRules=directivePrompt(dialogueDirective);
   // An explicit sign-off is not a market analysis requiring a synthetic
   // farewell. Respect genuine questions by classifying them before closing.
@@ -172,6 +175,8 @@ export async function POST(req:NextRequest){
     flowRules,
     "모든 대화 모듈의 판단 우선순위를 통합한 최종 엔진 지침:",
     orchestrationRules,
+    "실제 대화의 상황과 반응 목적에 맞춘 말투 지침:",
+    socialStyle,
     "각 계정의 voiceGuidance는 고유 말투 참고이며, 선택된 계정의 personalPrompt가 최우선입니다. 다른 계정의 voiceGuidance는 선택된 발언에 섞지 마십시오.",
     "최근 발언과 같은 끝맺음 표현을 계속 사용하지 마세요. 특히 모든 계정이 ~네요/~같아요/~겠네요만 쓰는 현상을 피하고, 개인마다 말투와 발언 목적을 다르게 하세요.",
     "일반 참여자들이 모두 ~다, ~습니다, ~했습니다로 끝나는 공문체를 사용하지 않도록 하세요. 각자의 성격과 말투를 살려 짧고 자연스러운 존댓말을 쓰세요.",
@@ -335,6 +340,9 @@ export async function POST(req:NextRequest){
          'JSON 객체 {"text":"자연스러운 발언"}만 응답하세요.',
          "일반 참여자라면 정보를 듣고 반응하거나 직전 참여자의 발언에 구체적으로 호응합니다. 다른 사람에게 브리핑하거나 조언을 강요하지 않습니다.",
          "계정별 personalPrompt와 voiceGuidance를 반영하고, 모든 계정이 동일한 ~습니다/~했습니다 종결을 반복하지 않도록 합니다.",
+         "짧은 인사·감사·아쉬움·질문은 맥락에 맞을 때만 사용하세요. 무관한 일상 경험을 꾸며내지 마세요.",
+         "일반 채팅은 문장 끝마다 마침표(.)를 붙이지 마세요. 소수점과 문장 중간 구두점, 자연스러운 물음표·느낌표·말줄임표는 유지합니다.",
+         "격식체 ~합니다/~했습니다도 금지하지 않습니다. 인물마다 표현의 목적·길이·리듬이 달라야 합니다.",
          "허위 시세, 개인 투자 경험, 수익 결과를 꾸며내지 마세요. AI 계정 표시는 그룹에서 유지합니다.",
          "디렉터의 draft는 의미 참고이며 표현을 그대로 따라 하지 않습니다. 의미 있는 반응이 불가능하다면 빈 text를 반환합니다."
         ].join("\n")},
@@ -344,7 +352,7 @@ export async function POST(req:NextRequest){
          persona:{name:speaker.name,role:speaker.role,participationRole:speaker.participationRole,
           personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice)},
          directorDraft:turn.text,intent:turn.intent,conversationStep,
-         followupRelation:parsed.followupRelation,flowPlan,dialogueDirective
+         followupRelation:parsed.followupRelation,flowPlan,dialogueDirective,chatMoment,socialStyle
         })}
        ]
       }),signal:AbortSignal.timeout(24000),cache:"no-store"
@@ -393,6 +401,8 @@ export async function POST(req:NextRequest){
               "제공된 초안의 전문가적인 말투를 제거하고, 실제 들은 내용 중 딱 하나에 대해 자연스러운 한국어 존댓말 한 문장(대체로 10~45자)으로 반응하세요.",
               "지금 발언할 인물의 voiceGuidance를 따르고, 앞선 다른 계정과 같은 문장 종결 표현을 반복하지 마세요. 자연스러운 짧은 평서문·감탄문·질문 중 인물에 맞는 하나를 선택합니다.", 
               "직전 대화에서 ~다, ~습니다, ~했습니다가 반복된다면 같은 보고서체를 답습하지 말고 이 인물의 고유한 구어체 존댓말로 자연스럽게 바꿔주세요.",
+              "격식체 자체는 금지하지 않습니다. 인물이 선호하면 유지하되 여러 참여자가 한 사람처럼 똑같이 말하는 현상을 줄입니다.",
+              "일반 톡에서는 문장 끝 마침표(.)를 습관적으로 붙이지 마세요. 물음표·느낌표·말줄임표는 필요한 경우 유지합니다.",
               "개별 계정 성격을 유지하세요. 필요 없이 다른 투자자에게 행동을 지시하거나 기존 브리핑을 요약하지 않습니다.",
               "원문에서 확인할 수 없는 시세·수익·자기 거래·사적인 경험을 만들지 않습니다. AI 표시는 계정 및 그룹에서 유지하고, 평소 답변에 정체성을 반복 설명하지 않습니다.",
               "구체적인 의미 있는 반응이 불가능하면 빈 문자열을 반환하세요. 출력 JSON: {\"text\":\"...\"}"
@@ -400,7 +410,7 @@ export async function POST(req:NextRequest){
             {role:"user",content:JSON.stringify({expertMessage:human||topic,originalDraft:original,
               personaName:matching.name,personaPrompt:matching.prompt.slice(0,1500),
               voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),lastRegisters:history.slice(-6).map(x=>endingRegister(x.text)),
-              recentMessages:history.slice(-5)})}
+              recentMessages:history.slice(-5),chatMoment,socialStyle})}
           ]
         }),signal:AbortSignal.timeout(12000),cache:"no-store"
       });
