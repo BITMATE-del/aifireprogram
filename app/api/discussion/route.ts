@@ -12,6 +12,7 @@ import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} fro
 import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
 import {planConversationFlow,flowInstructions} from "../../../lib/conversation-flow-planner";
 import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-orchestrator-v3";
+import {peerSensitivityThreshold,shouldReconsiderPeerSilence,PEER_DIALOGUE_RULES} from "../../../lib/peer-continuation-policy";
 import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
@@ -130,6 +131,7 @@ export async function POST(req:NextRequest){
     ...(followUp?[
       "현재는 대화의 두 번째 이상 참여자입니다. 같은 전문가 원문을 처음부터 다시 요약하는 것은 피하세요. 직전 AI 발언(lastAiTurn)을 먼저 읽고 그 의견을 받아 자연스럽게 이어가는 방식도 검토하세요.",
       FOLLOWUP_RELATION_GUIDANCE,
+      PEER_DIALOGUE_RULES,
       "PEER_ACK는 이유 없는 감탄사만 보내라는 뜻이 아닙니다. 예: 1번이 '실적이 먼저겠네요'라고 했다면 2번이 '맞아요 주가엔 기대감이 꽤 반영됐을 수도 있겠어요'처럼 특정 관점에 짧게 호응할 수 있습니다.",
       "PEER_QUESTION은 앞선 AI가 구체적으로 말한 내용이 궁금할 때만 사용하고, PEER_DIFFERENT_VIEW는 다른 해석에 근거가 있을 때만 사용하세요.",
       "관계는 출력의 followupRelation 값으로 SOURCE_REPLY | PEER_ACK | PEER_QUESTION | PEER_DIFFERENT_VIEW 중 하나를 지정하세요. 다른 참여 계정의 말을 그대로 반복하지 않습니다.",
@@ -143,7 +145,7 @@ export async function POST(req:NextRequest){
      "짧은 정보 공유에 대한 반응은 추가 수치나 최신 사실을 만들어내지 않고, 제시된 내용의 의미·확인할 조건·관련 위험을 자연스럽게 한두 문장으로 덧붙일 수 있습니다. AI 발언을 의무적으로 만들어내지는 않습니다.",
      "이미 실제 회원끼리 유용한 답을 주고받았거나 동일 내용을 AI가 말했다면 적극 반응 모드라도 침묵합니다."
     ]:[]),
-    `발언 후보의 정보 가치 relevanceScore를 0~100 정수로 평가합니다. 현재 관련성, 새 정보, 중복 여부, 회원에게 도움이 되는 정도를 평가하세요. 설정한 최소 기준은 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점입니다. 발언이 없을 때에는 turns=[]로 반환합니다.`,
+    `발언 후보의 대화 가치 relevanceScore를 0~100 정수로 평가합니다. 초기 응답은 정보 가치, 후속은 직전 참여자의 구체적인 발언에 대한 자연스러운 연결 가치를 평가하세요. 기준은 ${followUp?peerSensitivityThreshold(runtimeSettings.sensitivityLevel,sensitivityMinScore(runtimeSettings.sensitivityLevel)):sensitivityMinScore(runtimeSettings.sensitivityLevel)}점입니다. 근거 없는 반복은 감점하고 발언이 없을 때는 turns=[]로 반환합니다.`,
     "응답의 목적은 정보를 보태거나 질문을 명확히 하는 것입니다. 대화를 억지로 지속하거나 질문으로 끝내려 하지 않습니다.",
     "인간의 대화 주도권을 우선합니다. 일반 참여자의 대화는 대체로 5~30자에 가깝게 짧고, 실제 논점이 있을 때만 늘립니다. 전문가는 설명이 길어질 때 실제 개행으로 짧은 문단을 나눕니다. 각 페르소나 말투를 구별합니다.",
     "frequency=quiet인 계정은 매우 드물게, active는 관련 주제에 조금 더 적극적으로, balanced는 중간 정도로 참여합니다. 어떤 성격도 반드시 말해야 하는 것은 아닙니다.",
@@ -273,6 +275,47 @@ export async function POST(req:NextRequest){
     }else console.warn("AI director reconsideration API returned non-200",{groupId,status:second.status});
    }catch(error){console.warn("AI director reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
   }
+  // A second real conversation turn needs a different evaluation than an
+  // original market briefing. One bounded second pass, never a forced message.
+  if(shouldReconsiderPeerSilence({
+    followUp,allowFollowups:runtimeSettings.allowFollowups,conversationStep,
+    maxReplies:runtimeSettings.maxReplies,sensitivityLevel:runtimeSettings.sensitivityLevel,
+    lastAiText:str(input?.lastAiTurn?.text,600),decision:parsed.decision,
+    turnCount:Array.isArray(parsed.turns)?parsed.turns.length:0
+  })){
+   try{
+    const peerSecond=await fetch("https://api.openai.com/v1/chat/completions",{
+     method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+     body:JSON.stringify({
+      model:process.env.OPENAI_MODEL||"gpt-4o-mini",response_format:{type:"json_object"},
+      temperature:0.72,max_tokens:360,
+      messages:[
+       {role:"system",content:description+"\n[후속 대화 1회 재평가] 첫 판단은 silent였습니다. 원문 전체를 다시 분석하는 대신 마지막으로 말한 참여자(lastAiTurn)의 구체적인 생각을 기준으로, 다른 인물 한 명이 호응·짧은 질문·근거 있는 다른 관점을 낼 이유가 있는지 판단하세요. 사람 대화가 시작됐거나 발언이 부자연스럽다면 계속 silent. '네', '맞아요'만 반복하지 마세요. JSON decision,relevanceScore,reason,followupRelation,turns를 반환하세요."},
+       {role:"user",content:JSON.stringify({topic,humanMessage:human,history,personas:roster,
+         lastAiTurn:input?.lastAiTurn,conversationStep,followUp:true,
+         relationOptions:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"],
+         request:"앞선 참여자 발언에 실제로 이어지는 자연스러운 한마디가 있는가?"})}
+      ]
+     }),signal:AbortSignal.timeout(18000),cache:"no-store"
+    });
+    if(peerSecond.ok){
+     const reconsidered=await peerSecond.json();
+     const candidate=JSON.parse(reconsidered?.choices?.[0]?.message?.content||"{}");
+     if(candidate?.decision==="reply"&&Array.isArray(candidate.turns)&&candidate.turns.length){
+      parsed=candidate;
+      console.info("Peer dialogue reconsideration selected reply",{groupId,conversationStep});
+     }else console.info("Peer dialogue reconsideration confirmed silence",{groupId,conversationStep});
+     const use=reconsidered?.usage;
+     if(use&&Number.isFinite(use.prompt_tokens)&&Number.isFinite(use.completion_tokens)){
+      await recordUsage({accountId:billedAccountId||"__server_default__",groupId,
+       model:String(reconsidered?.model||process.env.OPENAI_MODEL||"gpt-4o-mini"),
+       requestId:typeof reconsidered?.id==="string"?reconsidered.id:null,
+       prompt:Math.max(0,Math.trunc(use.prompt_tokens)),completion:Math.max(0,Math.trunc(use.completion_tokens)),
+       cached:Math.max(0,Math.trunc(use.prompt_tokens_details?.cached_tokens||0))}).catch(()=>{});
+     }
+    }
+   }catch(error){console.warn("Peer dialogue reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
+  }
   const normalize=(v:string)=>v.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const seen=new Set(history.slice(-20).map(x=>normalize(x.text)));
   // Filter highly similar boilerplate, not just identical wording.
@@ -377,8 +420,9 @@ export async function POST(req:NextRequest){
   });
   const relevanceScore=typeof parsed.relevanceScore==="number"&&Number.isFinite(parsed.relevanceScore)
    ?Math.max(0,Math.min(100,Math.round(parsed.relevanceScore))):50;
-  if(directorMode&&turns.length&&!passesSensitivity(relevanceScore,runtimeSettings.sensitivityLevel)){
-   const required=sensitivityMinScore(runtimeSettings.sensitivityLevel);
+  const effectiveThreshold=followUp?peerSensitivityThreshold(runtimeSettings.sensitivityLevel,sensitivityMinScore(runtimeSettings.sensitivityLevel)):sensitivityMinScore(runtimeSettings.sensitivityLevel);
+  if(directorMode&&turns.length&&relevanceScore<effectiveThreshold){
+   const required=effectiveThreshold;
    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],decision:"silent",reason:"SENSITIVITY_FILTER",
     decisionReason:`반응 예민도 ${runtimeSettings.sensitivityLevel}단계: 정보 가치 ${relevanceScore}점 / 기준 ${required}점으로 관망`,
     relevanceScore,memorySummary:str(parsed.memorySummary,500),
