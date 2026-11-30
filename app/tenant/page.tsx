@@ -49,7 +49,7 @@ export default function TenantPage(){
  useEffect(()=>{
   const cfg=data?.groupStatuses.find(x=>x.id===groupId)?.status?.settings;
   if(cfg){setSensitivity(cfg.sensitivityLevel);setMaxReplies(cfg.maxReplies);setFollowups(cfg.allowFollowups)}
- },[groupId,data?.version]);
+ },[groupId,groupStatus]);
  async function act(payload:Record<string,unknown>){
   setBusy(true);setError("");setNotice("");
   try{
