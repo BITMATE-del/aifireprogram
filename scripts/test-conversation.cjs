@@ -160,7 +160,7 @@ check("sensitivity is wired through settings UI and live AI director",()=>{
  const director=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(panel.includes('update("sensitivityLevel"'));
  assert.ok(panel.includes('type="range" min={1} max={10}'));
- assert.ok(director.includes('passesSensitivity(relevanceScore,runtimeSettings.sensitivityLevel)'));
+ assert.ok(director.includes('relevanceScore<effectiveThreshold'));
  assert.ok(director.includes('reason:"SENSITIVITY_FILTER"'));
  assert.ok(director.includes("SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]"));
 });
