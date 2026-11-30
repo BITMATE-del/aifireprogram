@@ -22,6 +22,9 @@ async function audit(db:Awaited<ReturnType<typeof autoDb>>,chatId:string,session
   VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(session_id,turn_step) DO NOTHING`,
  [chatId,sessionId,step,decision,reason.slice(0,250),account||null]);
 }
+async function markPoll(client:{query:(statement:string,values?:unknown[])=>Promise<unknown>},chatId:string,status:string){
+ await client.query("UPDATE moment_auto_groups SET last_poll_status=$2,last_poll_at=now() WHERE chat_id=$1",[chatId,status]);
+}
 export async function GET(req:NextRequest){
  if(!authorizedBridge(req))return respond({error:"인증 실패"},401);
  const accountId=safeAccountId(req.nextUrl.searchParams.get("accountId"));
@@ -49,7 +52,10 @@ export async function GET(req:NextRequest){
   const online=new Set(heartbeats.rows.map((x:{account_id:string})=>x.account_id));
   const eligible=(state?.assignments||[]).filter(x=>x.groupId===chatId&&x.mode!=="observer"&&registered.has(x.accountId)&&online.has(x.accountId));
   eligible.sort((a,b)=>a.accountId.localeCompare(b.accountId));
-  if(!eligible.length||eligible[0].accountId!==accountId){await client.query("COMMIT");return respond({active:true,idle:eligible.length?"coordinator":"no_online_account"});}
+  if(!eligible.length||eligible[0].accountId!==accountId){
+   if(!eligible.length)await markPoll(client,chatId,"no_online_account");
+   await client.query("COMMIT");return respond({active:true,idle:eligible.length?"coordinator":"no_online_account"});
+  }
   speakers=eligible.flatMap(a=>{
    const p=state?.people?.find(x=>x.id===a.personaId);
    const profile=masterPeople.get(a.accountId);
@@ -59,7 +65,7 @@ export async function GET(req:NextRequest){
    return [{...fallback,name:profile?.name||fallback.name,prompt:profile?.description||fallback.prompt,
      id:a.accountId+"::"+chatId,accountId:a.accountId,participationRole:a.mode}];
   });
-  if(!speakers.length){await client.query("COMMIT");return respond({active:true,idle:"no_personas"});}
+  if(!speakers.length){await markPoll(client,chatId,"no_personas");await client.query("COMMIT");return respond({active:true,idle:"no_personas"});}
   const current=await client.query("SELECT * FROM moment_conversation_sessions WHERE chat_id=$1 AND status IN ('observing','deciding','waiting','reevaluating') FOR UPDATE",[chatId]);
   const latest=await client.query("SELECT id::text,message_id::text,body,observed_at FROM moment_group_inbox WHERE chat_id=$1 ORDER BY id DESC LIMIT 1",[chatId]);
   const newest=latest.rows[0] as Inbox|undefined;
@@ -73,56 +79,57 @@ export async function GET(req:NextRequest){
     if(Date.now()-new Date(current.rows[0].updated_at).getTime()>90000){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
     }
-    await client.query("COMMIT");return respond({active:true,idle:"already_deciding"});
+    await markPoll(client,chatId,"already_deciding");await client.query("COMMIT");return respond({active:true,idle:"already_deciding"});
    }else if(session.status==="waiting"){
     if(!session.last_outbox_id){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
-     await client.query("COMMIT");return respond({active:true,idle:"no_last_turn"});
+     await markPoll(client,chatId,"no_last_turn");await client.query("COMMIT");return respond({active:true,idle:"no_last_turn"});
     }
     const last=await client.query("SELECT id::text,account_id,body,status FROM moment_group_outbox WHERE id=$1",[session.last_outbox_id]);
     if(last.rows[0]?.status==="pending"||last.rows[0]?.status==="sending"){
-     await client.query("COMMIT");return respond({active:true,idle:"waiting_send"});
+     await markPoll(client,chatId,"waiting_send");await client.query("COMMIT");return respond({active:true,idle:"waiting_send"});
     }
     if(last.rows[0]?.status!=="sent"||Number(session.turn_count)>=settings.maxReplies||!settings.allowFollowups){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
-     await client.query("COMMIT");return respond({active:true,idle:"session_end"});
+     await markPoll(client,chatId,"session_end");await client.query("COMMIT");return respond({active:true,idle:"session_end"});
     }
     if(new Date(session.next_decision_at).getTime()>Date.now()){
-     await client.query("COMMIT");return respond({active:true,idle:"waiting_context"});
+     await markPoll(client,chatId,"waiting_context");await client.query("COMMIT");return respond({active:true,idle:"waiting_context"});
     }
     if(speakers.length<=Number(session.turn_count)){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
-     await client.query("COMMIT");return respond({active:true,idle:"no_other_speaker"});
+     await markPoll(client,chatId,"no_other_speaker");await client.query("COMMIT");return respond({active:true,idle:"no_other_speaker"});
     }
     lastAi={id:last.rows[0].id,account_id:last.rows[0].account_id,body:last.rows[0].body};
     task="followup";
    }else{
-    await client.query("COMMIT");return respond({active:true,idle:"session_observing"});
+    await markPoll(client,chatId,"session_observing");await client.query("COMMIT");return respond({active:true,idle:"session_observing"});
    }
   }
   if(!session){
    if(!newest||BigInt(newest.id)<=BigInt(String(config.rows[0].last_inbox_id))){
-    await client.query("COMMIT");return respond({active:true,idle:"no_new_message"});
+    await markPoll(client,chatId,"no_new_message");await client.query("COMMIT");return respond({active:true,idle:"no_new_message"});
    }
    const age=Date.now()-new Date(newest.observed_at).getTime();
-   if(age<settings.observeSeconds*1000){await client.query("COMMIT");return respond({active:true,idle:"observing"});}
+   if(age<settings.observeSeconds*1000){await markPoll(client,chatId,"observing");await client.query("COMMIT");return respond({active:true,idle:"observing"});}
    if(age>settings.expirySeconds*1000){
     await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2 WHERE chat_id=$1",[chatId,newest.id]);
-    await client.query("COMMIT");return respond({active:true,idle:"expired_inbox"});
+    await markPoll(client,chatId,"expired_inbox");await client.query("COMMIT");return respond({active:true,idle:"expired_inbox"});
    }
    if(config.rows[0].last_generated_at&&Date.now()-new Date(config.rows[0].last_generated_at).getTime()<settings.groupCooldownSeconds*1000){
-    await client.query("COMMIT");return respond({active:true,idle:"group_cooldown"});
+    await markPoll(client,chatId,"group_cooldown");await client.query("COMMIT");return respond({active:true,idle:"group_cooldown"});
    }
    const created=await client.query(`INSERT INTO moment_conversation_sessions(chat_id,root_inbox_id,last_human_inbox_id,status)
      VALUES($1,$2,$2,'deciding') ON CONFLICT(chat_id,root_inbox_id) DO NOTHING RETURNING id::text`,[chatId,newest.id]);
-   if(!created.rowCount){await client.query("COMMIT");return respond({active:true,idle:"previously_evaluated"});}
+   if(!created.rowCount){await markPoll(client,chatId,"previously_evaluated");await client.query("COMMIT");return respond({active:true,idle:"previously_evaluated"});}
    session={id:created.rows[0].id,root_inbox_id:newest.id,last_human_inbox_id:newest.id,turn_count:0,last_outbox_id:null,status:"deciding",next_decision_at:new Date().toISOString()};
    await client.query("UPDATE moment_auto_groups SET last_inbox_id=$2,last_generated_at=now(),last_error=NULL WHERE chat_id=$1",[chatId,newest.id]);
   }
   candidate=(await client.query("SELECT id::text,message_id::text,body,observed_at FROM moment_group_inbox WHERE id=$1 AND chat_id=$2",[session.root_inbox_id,chatId])).rows[0] as Inbox|undefined||null;
-  if(!candidate){await client.query("UPDATE moment_conversation_sessions SET status='ended' WHERE id=$1",[session.id]);await client.query("COMMIT");return respond({active:true,idle:"missing_original"});}
+  if(!candidate){await client.query("UPDATE moment_conversation_sessions SET status='ended' WHERE id=$1",[session.id]);await markPoll(client,chatId,"missing_original");await client.query("COMMIT");return respond({active:true,idle:"missing_original"});}
   step=Number(session.turn_count)+1;
   await client.query("UPDATE moment_conversation_sessions SET status='deciding',updated_at=now() WHERE id=$1",[session.id]);
+  await markPoll(client,chatId,"deciding");
   await client.query("COMMIT");
  }catch(e){
   await client.query("ROLLBACK").catch(()=>{});
@@ -147,6 +154,7 @@ export async function GET(req:NextRequest){
    .filter(p=>!spoken.has(p.accountId));
   if(!candidates.length){
    await audit(db,chatId,session.id,step,"END","발언 가능한 다른 계정이 없거나 휴식 간격 미충족");
+   await markPoll(db,chatId,"no_eligible_candidates");
    await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]);
    return respond({active:true,decision:"END"});
   }
@@ -183,13 +191,13 @@ export async function GET(req:NextRequest){
    if(!row.rows[0]||row.rows[0].status!=="deciding"||!running.rows[0]?.enabled||
       BigInt(String(newest.rows[0].latest))>BigInt(String(row.rows[0].last_human_inbox_id))){
     await c.query("UPDATE moment_conversation_sessions SET status='cancelled',updated_at=now() WHERE id=$1",[session.id]);
-    await c.query("COMMIT");return respond({active:false,decision:"CANCEL"});
+    await markPoll(c,chatId,"cancelled_new_human");await c.query("COMMIT");return respond({active:false,decision:"CANCEL"});
    }
    if(!selected||!first||step>settings.maxReplies){
     await c.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
     await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
       VALUES($1,$2,$3,'END',$4) ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step,reason]);
-    await c.query("COMMIT");return respond({active:true,decision:"END",reason});
+    await markPoll(c,chatId,first?"max_turns":"ai_silent");await c.query("COMMIT");return respond({active:true,decision:"END",reason});
    }
    // Enforce a group-wide no-consecutive-identity rule in the same
    // transaction as turn scheduling, even across different sessions.
@@ -200,7 +208,7 @@ export async function GET(req:NextRequest){
     await c.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
     await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
       VALUES($1,$2,$3,'END','직전 발언 계정의 연속 메시지 차단') ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step]);
-    await c.query("COMMIT");
+    await markPoll(c,chatId,"same_account_as_last_speaker");await c.query("COMMIT");
     return respond({active:true,decision:"SILENT",reason:"same_account_as_last_speaker"});
    }
    const key="conversation:"+session.id+":turn:"+step;
@@ -219,7 +227,7 @@ export async function GET(req:NextRequest){
    const summary=typeof value.memorySummary==="string"?value.memorySummary.trim().slice(0,500):"";
    if(summary.length>10)await c.query(`INSERT INTO moment_group_memory(chat_id,summary)
      VALUES($1,$2) ON CONFLICT(chat_id) DO UPDATE SET summary=$2,updated_at=now()`,[chatId,summary]);
-   await c.query("COMMIT");
+   await markPoll(c,chatId,step===1?"queued_first_reply":"queued_followup");await c.query("COMMIT");
    return respond({active:true,decision:step===1?"SPEAK":"EXCHANGE",queued:1});
   }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e}
   finally{c.release();}
@@ -227,7 +235,7 @@ export async function GET(req:NextRequest){
   const reason=e instanceof Error?e.message.slice(0,170):"처리 오류";
   console.error("conversation decision",e instanceof Error?e.name:"unknown");
   await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]).catch(()=>{});
-  await db.query("UPDATE moment_auto_groups SET last_error=$2 WHERE chat_id=$1",[chatId,reason]).catch(()=>{});
+  await db.query("UPDATE moment_auto_groups SET last_error=$2,last_poll_status='generation_error',last_poll_at=now() WHERE chat_id=$1",[chatId,reason]).catch(()=>{});
   return respond({active:true,error:"대화 판단 실패",reason},503);
  }
 }
