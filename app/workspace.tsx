@@ -82,7 +82,7 @@ function addAccount(){
 }
 return <div className="nxApp">
  <aside className="nxSide"><div className="nxBrand"><span className="nxBrandIcon"><BrainCircuit size={23}/></span><div><strong>모먼트</strong><small>MOMENT STUDIO</small></div></div><div className="nxSideLabel">운영 메뉴</div><nav>{menu.map(([key,label,Icon])=><button key={key} className={page===key?"on":""} onClick={()=>go(key)}><Icon size={18}/>{label}{page===key&&<ChevronRight size={15}/>}</button>)}</nav><div className="nxFoot"><span className="nxGreenDot"/> 실제 텔레그램 운영<small>연결 상태는 AI 토론에서 확인</small></div></aside>
- <main className="nxMain"><header className="nxHeader"><div>운영센터 <span>/</span> {menu.find(x=>x[0]===page)?.[1]}</div><div><span className="nxChip">운영 환경</span><button onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login")}}>로그아웃</button></div></header><div className="nxContent">
+ <main className="nxMain"><header className="nxHeader"><div>운영센터 <span>/</span> {menu.find(x=>x[0]===page)?.[1]}</div><div><span className="nxChip">운영 환경</span><a href="/licenses" style={{marginRight:12,fontWeight:700,color:"inherit"}}>라이선스 발급·관리</a><button onClick={async()=>{await fetch("/api/auth/logout",{method:"POST"});window.location.assign("/login")}}>로그아웃</button></div></header><div className="nxContent">
  <div className="nxHeading"><div><span className="nxEyebrow">AI COMMUNITY MANAGEMENT</span><h1>{menu.find(x=>x[0]===page)?.[1]}</h1><p>{({
  home:"진행 상황을 한눈에 확인하고 필요한 메뉴로 바로 이동하세요.",
  accounts:"등록할 텔레그램 계정과 그룹별 AI 성격을 여기서 관리합니다.",
