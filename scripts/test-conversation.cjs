@@ -128,3 +128,32 @@ check("director allows configured response counts above legacy 3",()=>{
  const detailed=fs.readFileSync(path.join(__dirname,"..","lib","master-detailed.ts"),"utf8");
  assert.ok(detailed.includes("그룹 세부설정의 최대 참여 인원"));
 });
+
+check("10-level sensitivity thresholds are ordered and actually gate replies",()=>{
+ const scores=Array.from({length:10},(_,i)=>settingsFunctions.sensitivityMinScore(i+1));
+ assert.equal(scores.length,10);
+ assert.ok(scores.every((score,i)=>i===0||score>scores[i-1]));
+ assert.equal(settingsFunctions.DEFAULT_CONVERSATION_SETTINGS.sensitivityLevel,5);
+ assert.equal(settingsFunctions.passesSensitivity(50,1),true);
+ assert.equal(settingsFunctions.passesSensitivity(50,10),false);
+ assert.equal(settingsFunctions.passesSensitivity(90,10),true);
+});
+check("sensitivity level validates and preserves previous saved group settings",()=>{
+ const standard={...DEFAULT_CONVERSATION_SETTINGS};
+ assert.equal(validateConversationSettings({...standard,sensitivityLevel:1}).error,null);
+ assert.equal(validateConversationSettings({...standard,sensitivityLevel:10}).error,null);
+ assert.ok(validateConversationSettings({...standard,sensitivityLevel:0}).error);
+ assert.ok(validateConversationSettings({...standard,sensitivityLevel:11}).error);
+ const previous={...standard};delete previous.sensitivityLevel;
+ assert.equal(validateConversationSettings(previous).settings.sensitivityLevel,5);
+ assert.equal(normalizeConversationSettings(previous).sensitivityLevel,5);
+});
+check("sensitivity is wired through settings UI and live AI director",()=>{
+ const panel=fs.readFileSync(path.join(__dirname,"..","app","conversation-settings-panel.tsx"),"utf8");
+ const director=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(panel.includes('update("sensitivityLevel"'));
+ assert.ok(panel.includes('type="range" min={1} max={10}'));
+ assert.ok(director.includes('passesSensitivity(relevanceScore,runtimeSettings.sensitivityLevel)'));
+ assert.ok(director.includes('reason:"SENSITIVITY_FILTER"'));
+ assert.ok(director.includes("SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]"));
+});
