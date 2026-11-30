@@ -134,7 +134,7 @@ export async function GET(req:NextRequest){
     if(new Date(session.next_decision_at).getTime()>Date.now()){
      await markPoll(client,chatId,"waiting_context");await client.query("COMMIT");return respond({active:true,idle:"waiting_context"});
     }
-    if(speakers.length<=Number(session.turn_count)){
+    if(speakers.length<2){
      await client.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
      await markPoll(client,chatId,"no_other_speaker");await client.query("COMMIT");return respond({active:true,idle:"no_other_speaker"});
     }
@@ -195,9 +195,12 @@ export async function GET(req:NextRequest){
   const alreadyInConversation=await db.query(`SELECT DISTINCT account_id FROM moment_group_outbox
     WHERE conversation_session_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')`,[session.id]);
   const spoken=new Set(alreadyInConversation.rows.map((x:{account_id:string})=>x.account_id));
-  // Participant count means different AI accounts, not a repeated A-B-A loop.
+  // Permit one bounded A-B-A exchange on turn 3 if a previous speaker can
+  // answer a direct follow-up. Never allow the same speaker back-to-back.
+  // Beyond turn 3 we continue to require as-yet-unused identities.
+  const allowBoundedReturn=task==="followup"&&step===3;
   const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step)
-   .filter(p=>!spoken.has(p.accountId));
+   .filter(p=>allowBoundedReturn||!spoken.has(p.accountId));
   if(!candidates.length){
    await audit(db,chatId,session.id,step,"END","발언 가능한 다른 계정이 없거나 휴식 간격 미충족");
    await markPoll(db,chatId,"no_eligible_candidates");
