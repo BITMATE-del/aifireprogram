@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import {BrainCircuit,Check,MessageCircle,Save,Settings2,UserRound,Users} from "lucide-react";
 type Account={id:string;name:string;note:string;enabled:boolean};
 type Group={id:string;name:string};
-type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string};
+type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string;prompt?:string};
 type Assignment={accountId:string;groupId:string;personaId:string;mode:"member"|"expert"|"observer"};
 type Props={account:Account|null;initialGroupId?:string;groups:Group[];people:Persona[];assignments:Assignment[];save:(persona:Persona,assignment:Assignment,applyAll:boolean)=>void;openTest:(groupId:string)=>void};
 const templates=[
@@ -23,6 +23,7 @@ export default function AccountPersonaEditor({account,initialGroupId,groups,peop
  const [frequency,setFrequency]=useState<"quiet"|"balanced"|"active">("balanced");
  const [responseMode,setResponseMode]=useState<"reactive"|"balanced"|"independent">("balanced");
  const [interests,setInterests]=useState("");
+ const [prompt,setPrompt]=useState("");
  const [applyAll,setApplyAll]=useState(true);
 
  const [message,setMessage]=useState("");
@@ -40,6 +41,7 @@ export default function AccountPersonaEditor({account,initialGroupId,groups,peop
   setFrequency(p?.frequency||"balanced");
   setResponseMode(p?.responseMode||"balanced");
   setInterests(p?.interests||"");
+  setPrompt(p?.prompt||"");
   setApplyAll(true);
   setRole(assignment?.mode||"member");
   setMessage("");
@@ -52,7 +54,7 @@ export default function AccountPersonaEditor({account,initialGroupId,groups,peop
  function commit(){
   if(!selectedGroup||!name.trim()){setMessage("그룹과 표시 이름을 확인하세요.");return;}
   const personaId=existing&&!shared&&existing.personaId.startsWith("account-")?existing.personaId:"account-"+accountId.replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,30)+"-"+selectedGroup.replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,30)+"-"+Date.now().toString(36);
-  save({id:personaId,name:name.trim(),role:type,style:style.trim(),risk,frequency,responseMode,interests:interests.trim().slice(0,250)},{accountId,groupId:selectedGroup,personaId,mode:role},applyAll);
+  save({id:personaId,name:name.trim(),role:type,style:style.trim(),risk,frequency,responseMode,interests:interests.trim().slice(0,250),prompt:prompt.trim().slice(0,4000)},{accountId,groupId:selectedGroup,personaId,mode:role},applyAll);
   setMessage(applyAll?"이 계정의 모든 그룹에 기본 성격을 적용했습니다.":"선택한 그룹에만 개별 성격을 저장했습니다.");
  }
  return <div className="nxAccountEditor">
@@ -63,7 +65,12 @@ export default function AccountPersonaEditor({account,initialGroupId,groups,peop
   <div className="nxTemplateChips">{templates.map(t=><button key={t.label} onClick={()=>{setType(t.role);setStyle(t.style);setRisk(t.risk);}}>{t.label}</button>)}</div>
   <label>이름<input value={name} onChange={e=>setName(e.target.value)} maxLength={60}/></label>
   <label>성격 / 활동 유형<input value={type} onChange={e=>setType(e.target.value)} maxLength={120}/></label>
-  <label>말투와 반응 방식<textarea value={style} onChange={e=>setStyle(e.target.value)} rows={4} maxLength={1500} placeholder="예: 시장 얘기를 듣고 궁금한 점만 짧게 묻는 성격"/></label>
+  <label className="nxPersonaPromptLabel">페르소나 상세 프롬프트 <small>이 계정의 실제 대화 생성에 반영됩니다 · 최대 4,000자</small>
+   <textarea className="nxPersonaPrompt" value={prompt} onChange={e=>setPrompt(e.target.value)} rows={13} maxLength={4000}
+    placeholder={"이 계정의 고유한 성격과 대화 습관을 자유롭게 적으세요.\n\n예시:\n[성격] 차분하고 신중하며, 남의 이야기를 끝까지 읽고 반응한다.\n[관심사] 반도체와 국내주식 수급을 주로 살펴본다.\n[말투] 존댓말을 기본으로 하고, 친한 분위기에도 과한 감탄사나 교과서식 설명은 쓰지 않는다.\n[대화 방식] 이미 답이 나온 질문에는 끼어들지 않는다. 다른 의견을 낼 때는 한 가지 구체적인 근거를 덧붙인다.\n[기억] 자신이 앞서 말한 관점과 일관성을 유지하며 틀린 정보가 확인되면 인정한다.\n[하지 않을 것] 주가·수익을 단정하거나 실제로 하지 않은 거래 경험을 만들지 않는다."}/>
+   <small className="nxPersonaPromptCount">{prompt.length.toLocaleString("ko-KR")} / 4,000자</small>
+  </label>
+  <label>기본 말투 요약 (선택)<textarea value={style} onChange={e=>setStyle(e.target.value)} rows={3} maxLength={1500} placeholder="상세 프롬프트와 함께 적용할 간단한 말투 요약"/></label>
   <div className="nxPersonaBehavior">
    <label>평소 말수<select value={frequency} onChange={e=>setFrequency(e.target.value as typeof frequency)}>
     <option value="quiet">과묵 · 필요한 경우만</option><option value="balanced">보통 · 문맥에 따라</option><option value="active">활발 · 유용할 때 참여</option>
@@ -78,6 +85,6 @@ export default function AccountPersonaEditor({account,initialGroupId,groups,peop
   <span><b>이 계정의 모든 그룹에 기본 성격으로 적용</b><small>체크 해제하면 선택한 그룹에만 적용합니다.</small></span></label>
   <div className="nxEditorActions"><button className="nxPrimary" onClick={commit}><Save size={15}/> 이 계정에 저장</button><button onClick={()=>openTest(selectedGroup)}><MessageCircle size={15}/> 실제 대화 운영</button></div>
   {message&&<p className="nxEditorMessage" role="status">{message}</p>}
-  <p className="nxTip">각 그룹에 별도의 성격이 저장되며 기존 공용 페르소나를 다른 계정에서 사용 중이더라도 변경이 퍼지지 않도록 분리합니다. 운영 현황에서 서버 저장(또는 자동 저장)을 활성화하면 워커에 반영됩니다.</p>
+  <p className="nxTip">각 그룹에 별도의 성격이 저장되며 기존 공용 페르소나를 다른 계정에서 사용 중이더라도 변경이 퍼지지 않도록 분리합니다. 상세 프롬프트는 대화 디렉터가 선택한 해당 계정의 발언 생성에 반영됩니다. 설정은 서버 자동 저장으로 유지됩니다.</p>
  </div>
 }
