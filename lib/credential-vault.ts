@@ -79,7 +79,7 @@ export type InheritableField=typeof INHERITABLE_FIELDS[number];
 export async function effectiveAccountSecret(accountId:string,field:SecretName):Promise<{value:string|null;source:"custom"|"default"|"none"}>{
  const custom=await accountSecret(accountId,field);
  if(custom)return {value:custom,source:"custom"};
- if(field==="telegramSession")return {value:null,source:"none"};
+ if(field==="telegramSession"||/^lic_[a-f0-9]{32}_/.test(accountId))return {value:null,source:"none"};
  const shared=await accountSecret(DEFAULT_ACCOUNT_ID,field);
  return shared?{value:shared,source:"default"}:{value:null,source:"none"};
 }
