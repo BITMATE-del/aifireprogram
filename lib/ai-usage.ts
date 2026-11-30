@@ -25,6 +25,10 @@ export async function usageDb(){
  await init;return db;
 }
 const modelRates:Record<string,{input:number;cached:number;output:number}>={
+ // Official standard text-token rates, USD per 1M tokens (2026-11-30).
+ "gpt-6.1-sol":{input:2.00,cached:0.10,output:10.00},
+ "gpt-6-luna":{input:0.10,cached:0.01,output:0.50},
+
  "gpt-4o-mini":{input:0.15,cached:0.075,output:0.60},
  "gpt-4o-mini-2024-07-18":{input:0.15,cached:0.075,output:0.60},
  "gpt-4o":{input:2.50,cached:1.25,output:10.00},
