@@ -1,11 +1,13 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
 import {Activity,CheckCircle2,PauseCircle,PlayCircle,RefreshCw,ShieldCheck,WifiOff} from "lucide-react";
+import ConversationSettingsPanel from "./conversation-settings-panel";
+import {ConversationSettings} from "../lib/conversation-settings";
 
 type InboxMessage={id:string;chat_id:string;message_id:string;sender_name:string;body:string;observed_at:string};
 type Outgoing={id:string;account_id:string;body:string;status:string;last_error:string|null};
 type DirectorDecision={type:string|null;reason:string|null;accounts:string[]|null;status:string;completed_at:string|null;claimed_at:string};
-type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
+type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
 const stateLabel=(s:string)=>s==="pending"?"발송 대기":s==="sending"?"발송 중":s==="sent"?"전송 완료":s==="failed"?"전송 확인 필요":s==="cancelled"?"취소됨":s;
 export default function GroupLiveInbox({groupId}:{groupId:string}){
  const [messages,setMessages]=useState<InboxMessage[]>([]);
@@ -70,9 +72,10 @@ export default function GroupLiveInbox({groupId}:{groupId:string}){
      <button className="nxAutoStop" disabled={working} onClick={()=>void change(false)}><PauseCircle size={18}/> {working?"처리 중":"작동 정지"}</button>:
      <button className="nxAutoStart" disabled={!valid||working} onClick={()=>void change(true)}><PlayCircle size={18}/> {working?"처리 중":"작동 시작"}</button>
     }
-    <span>최소 반응 간격 {runtime?.intervalSeconds??60}초 · 시작 이전 메시지 소급 발송 없음</span>
+    <span>새 대화 간 최소 간격 {runtime?.settings?.groupCooldownSeconds??60}초 · 시작 이전 메시지 소급 발송 없음</span>
    </div>
   </div>
+  <ConversationSettingsPanel chatId={groupId} settings={runtime?.settings} onSaved={()=>refresh(false)}/>
   {runtime?.lastError&&<div className="nxAutoError" role="alert">최근 AI 처리 오류: {runtime.lastError}</div>}
   {notice&&<div className="nxAutoNotice" role="status">{notice}</div>}
   <div className="nxDirectorLog">
