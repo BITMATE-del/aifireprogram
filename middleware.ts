@@ -23,7 +23,7 @@ export async function middleware(req:NextRequest){
  }
  if(path==="/api/auth/logout")return NextResponse.next();
  if(path==="/tenant"||path.startsWith("/api/tenant-engine")||path.startsWith("/api/telegram-login")){
-  if(!tenant)return path.startsWith("/api/")?NextResponse.json({error:"라이선스 로그인이 필요합니다."},{status:401}):
+  if(!tenant&&!(isRoot&&path.startsWith("/api/telegram-login")))return path.startsWith("/api/")?NextResponse.json({error:"라이선스 로그인이 필요합니다."},{status:401}):
    NextResponse.redirect(new URL("/license",req.url));
   return NextResponse.next();
  }
