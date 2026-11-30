@@ -240,3 +240,12 @@
 .nxPersonaPrompt{width:100%;min-height:230px;resize:vertical;white-space:pre-wrap;line-height:1.7;font-family:inherit;font-size:13px;padding:13px 15px;border:1px solid #c9ddd4;border-radius:10px;background:#fbfefa;color:#213d36}
 .nxPersonaPrompt:focus{border-color:#479f83;outline:2px solid rgba(59,151,119,.13)}
 .nxPersonaPromptCount{align-self:flex-end;font-size:11px;color:#8b9e97}
+
+/* Shared master persona and natural conversation prompt editor */
+.nxUnifiedPromptEditor{display:grid;gap:16px;min-width:0}
+.nxUnifiedPromptMeta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.nxUnifiedPromptMeta span{font-size:12px;color:#537d6d;background:#f0f8f3;border:1px solid #dae9de;border-radius:7px;padding:7px 10px}
+.nxUnifiedPromptMeta button{font-size:12px;font-weight:700;color:#197b65;background:#e8f6ed;border:1px solid #b7daca;border-radius:8px;padding:9px 13px;margin-left:auto}
+.nxUnifiedPromptTextarea{min-height:430px;max-height:75vh;font-size:13px!important;line-height:1.8!important;font-family:inherit!important}
+.nxUnifiedPromptWarning{font-size:12px;color:#a66330;background:#fffbf4;border-radius:7px;padding:10px 12px;margin:0}
+@media(max-width:600px){.nxUnifiedPromptTextarea{min-height:350px}.nxUnifiedPromptMeta button{margin-left:0;width:100%}}
