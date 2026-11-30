@@ -2,6 +2,7 @@ import {NextRequest,NextResponse} from "next/server";
 import {autoDb,getAutoStatus} from "../../../lib/auto-conversation";
 import {isAllowedGroup,safeChatId} from "../../../lib/group-bridge";
 import {sameSiteRequest} from "../../../lib/request-origin";
+import {validateConversationSettings} from "../../../lib/conversation-settings";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -73,4 +74,24 @@ export async function POST(req:NextRequest){
   await client.query("ROLLBACK").catch(()=>{});
   return reply({error:"자동 운영 설정 저장 실패"},503);
  }finally{client.release()}
+}
+
+export async function PUT(req:NextRequest){
+ if(!sameSiteRequest(req))return reply({error:"잘못된 요청 출처입니다."},403);
+ let body:{chatId?:unknown;settings?:unknown};
+ try{const raw=await req.text();if(raw.length>4000)return reply({error:"요청 용량 초과"},413);body=JSON.parse(raw);}
+ catch{return reply({error:"설정값을 읽을 수 없습니다."},400);}
+ const chatId=safeChatId(body.chatId);
+ if(!chatId||!(await isAllowedGroup(chatId)))return reply({error:"허용된 그룹만 설정할 수 있습니다."},403);
+ const validated=validateConversationSettings(body.settings);
+ if(!validated.settings)return reply({error:validated.error||"설정값이 올바르지 않습니다."},400);
+ try{
+  const db=await autoDb();
+  await db.query(`INSERT INTO moment_auto_groups(chat_id,enabled,conversation_settings,min_interval_seconds)
+   VALUES($1,false,$2::jsonb,$3)
+   ON CONFLICT(chat_id) DO UPDATE SET conversation_settings=EXCLUDED.conversation_settings,
+    min_interval_seconds=EXCLUDED.min_interval_seconds,updated_at=now()`,
+   [chatId,JSON.stringify(validated.settings),validated.settings.groupCooldownSeconds]);
+  return reply({ok:true,...await getAutoStatus(chatId)});
+ }catch{return reply({error:"프로그램 세부설정을 저장하지 못했습니다."},503);}
 }
