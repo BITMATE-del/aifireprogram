@@ -397,14 +397,18 @@ check("six personas retain distinct account-bound voice guidance",()=>{
   assert.ok(voice.personaVoicePrompt(p,voice.voiceProfileFor(p)).includes("관리자가 저장한 개별 프롬프트"));
  }
 });
-check("repeating same sentence endings and literal angle brackets are guarded",()=>{
+check("repeating similar endings and formal -습니다 style are guarded",()=>{
  assert.equal(voice.endingMarker("실적이 중요하겠네요"),"겠네요");
+ assert.equal(voice.endingRegister("실적을 확인했습니다."),"formal");
+ assert.equal(voice.endingRegister("다시 지켜보겠습니다."),"formal");
+ assert.equal(voice.endingRegister("좀 다르게 보이네요."),"casual_politely");
+ assert.equal(voice.voiceCollision("이 부분도 확인했습니다.",["확인해 보겠습니다.","그렇습니다.","잠시 보죠"]).reason,"FORMAL_REGISTER_OVERUSED");
  assert.equal(voice.voiceCollision("이것도 기다려야겠네요",["글쎄요 기다려야겠네요","수급 확인해야겠네요","참고해야겠네요"]).collision,true);
  assert.equal(voice.voiceCollision("정확히 어떤 실적을 말씀하시는 건가요?",["수급 확인해야겠네요","참고해야겠네요"]).collision,false);
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(discussion.includes("voiceGuidance:personaVoicePrompt(p,voices[i])"));
  assert.ok(discussion.includes("voiceCollision(original,history.slice(-8)"));
- assert.ok(discussion.includes("!/<\\s*$/.test(rewritten)"));
+ assert.ok(discussion.includes("lastRegisters:history.slice(-6).map(x=>endingRegister(x.text))"));
  assert.ok(discussion.includes("voiceCollision(message,history.slice(-8)"));
 });
 
