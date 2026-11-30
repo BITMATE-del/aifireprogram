@@ -254,7 +254,7 @@ check("nine-export dialogue engine distinguishes report, question, acknowledgeme
 });
 check("nine-export context controls live AI prompt while preserving existing persona rules",()=>{
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
- assert.ok(discussion.includes("analyzeDialogue(human||topic,history,false)"));
+ assert.ok(discussion.includes("analyzeDialogue(human||topic,realHumanHistory,false)"));
  assert.ok(discussion.includes("buildTelegramDialogueInstructions(dialogueAnalysis)"));
  assert.ok(discussion.includes("dialogueEngineRules,"));
  assert.ok(discussion.includes("personalPrompt:p.prompt"));
