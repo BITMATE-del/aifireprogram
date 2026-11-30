@@ -1,7 +1,7 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Database,Download,Save,RefreshCw} from "lucide-react";
-type Data={accounts:unknown[];groups:unknown[];people:unknown[];assignments:unknown[];messages:unknown[];activeGroup:string};
+type Data={accounts:unknown[];groups:unknown[];people:unknown[];assignments:unknown[];messages:unknown[];activeGroup:string;conversationPrompt?:string};
 type Props={state:Data;onLoad:(value:Data)=>void};
 const serialize=(v:Data)=>JSON.stringify(v);
 export default function ServerStoragePanel({state,onLoad}:Props){
