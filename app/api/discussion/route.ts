@@ -12,6 +12,7 @@ import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} fro
 import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
 import {planConversationFlow,flowInstructions} from "../../../lib/conversation-flow-planner";
 import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-orchestrator-v3";
+import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker} from "../../../lib/persona-voice-fingerprint";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -116,8 +117,9 @@ export async function POST(req:NextRequest){
   }
 
   const dialogueEngineRules=buildTelegramDialogueInstructions(dialogueAnalysis);
+  const voices=speakers.map(p=>voiceProfileFor(p));
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
-    participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
+    participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,voiceGuidance:personaVoicePrompt(p,voices[i]),activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
   const idFromSlot=new Map(roster.map((p,i)=>[p.speakerId,speakers[i]]));
   const directorInstructions=directorMode?[
     "모든 메시지에 반응할 필요는 없습니다. 전체 문맥을 먼저 읽고 정말 도움이 될 때만 decision=reply로 판단합니다.",
@@ -167,6 +169,9 @@ export async function POST(req:NextRequest){
     flowRules,
     "모든 대화 모듈의 판단 우선순위를 통합한 최종 엔진 지침:",
     orchestrationRules,
+    "각 계정의 voiceGuidance는 고유 말투 참고이며, 선택된 계정의 personalPrompt가 최우선입니다. 다른 계정의 voiceGuidance는 선택된 발언에 섞지 마십시오.",
+    "최근 발언과 같은 끝맺음 표현을 계속 사용하지 마세요. 특히 모든 계정이 ~네요/~같아요/~겠네요만 쓰는 현상을 피하고, 개인마다 말투와 발언 목적을 다르게 하세요.",
+    "일상적인 한국어 문장 뒤에 문자 < 를 붙이거나 HTML/인용 경계 기호로 끝내지 마세요.",
     "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
     communityStyleNotes,
     `현재 운영 설정: 참여 계정 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명, 반응 예민도 ${runtimeSettings.sensitivityLevel}/10, 정보 가치 기준 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점. 최소 인원은 강제가 아닙니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
@@ -307,7 +312,11 @@ export async function POST(req:NextRequest){
     const matching=decodeSpeaker(item.speakerId??item.speaker??item.name);
     if(!matching||matching.participationRole!=="member")return t;
     const original=str(item.text??item.message??item.content,700);
-    if(!isPresenterVoiceForMember(original))return t;
+    const voice=voiceProfileFor(matching);
+    const voiceIssue=voiceCollision(original,history.slice(-8).map(x=>x.text),false);
+    const brokenEnding=/<\\s*$/.test(original);
+    if(!isPresenterVoiceForMember(original)&&!voiceIssue.collision&&!brokenEnding)return t;
+
     // Recast an expert-style answer into a listener's short personal reaction.
     // Never send the original unsuitable prose on rewrite failure.
     try{
@@ -320,12 +329,15 @@ export async function POST(req:NextRequest){
             {role:"system",content:[
               "당신은 전문가의 발제를 듣는 일반 투자 커뮤니티 AI 참여자입니다. 다른 사람을 가르치는 해설자나 전문가가 아닙니다.",
               "제공된 초안의 전문가적인 말투를 제거하고, 실제 들은 내용 중 딱 하나에 대해 자연스러운 한국어 존댓말 한 문장(대체로 10~45자)으로 반응하세요.",
+              "지금 발언할 인물의 voiceGuidance를 따르고, 앞선 다른 계정과 똑같은 문장 종결 표현을 반복하지 마세요. "~+"자연스러운 짧은 존댓말 평서문·감탄문·질문 중 인물에 맞는 하나를 선택합니다.", 
+              "형식 문자 < 로 끝내지 말고 글을 중간에 끊지 마세요.",
               "개별 계정 성격을 유지하세요. 필요 없이 다른 투자자에게 행동을 지시하거나 기존 브리핑을 요약하지 않습니다.",
               "원문에서 확인할 수 없는 시세·수익·자기 거래·사적인 경험을 만들지 않습니다. AI 표시는 계정 및 그룹에서 유지하고, 평소 답변에 정체성을 반복 설명하지 않습니다.",
               "구체적인 의미 있는 반응이 불가능하면 빈 문자열을 반환하세요. 출력 JSON: {\"text\":\"...\"}"
             ].join("\\n")},
             {role:"user",content:JSON.stringify({expertMessage:human||topic,originalDraft:original,
               personaName:matching.name,personaPrompt:matching.prompt.slice(0,1500),
+              voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),
               recentMessages:history.slice(-5)})}
           ]
         }),signal:AbortSignal.timeout(12000),cache:"no-store"
@@ -334,7 +346,7 @@ export async function POST(req:NextRequest){
         const body=await correction.json();
         const result=JSON.parse(body?.choices?.[0]?.message?.content||"{}");
         const rewritten=typeof result?.text==="string"?result.text.trim():"";
-        if(rewritten&&!isPresenterVoiceForMember(rewritten)){
+        if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision&&!/<\\s*$/.test(rewritten)){
           return {...item,text:rewritten};
         }
       }
@@ -351,6 +363,8 @@ export async function POST(req:NextRequest){
     const message=normalizeChatReply(str(reply.text??reply.message??reply.content,700),matching.participationRole==="expert"?"expert":"member");
     if(!message){rejectedEmpty++;return [];}
     if(matching.participationRole==="member"&&isPresenterVoiceForMember(message)){rejectedRole++;return [];}
+    if(matching.participationRole==="member"&&voiceCollision(message,history.slice(-8).map(x=>x.text)).collision){rejectedRole++;return [];}
+    if(/<\\s*$/.test(message)){rejectedRole++;return [];}
     if(seen.has(normalize(message))||recentTexts.some(previous=>similarity(previous,message)>0.82)){
      rejectedRepeat++;return [];
     }
