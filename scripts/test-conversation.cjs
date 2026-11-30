@@ -407,3 +407,10 @@ check("repeating same sentence endings and literal angle brackets are guarded",(
  assert.ok(discussion.includes("!/<\\s*$/.test(rewritten)"));
  assert.ok(discussion.includes("voiceCollision(message,history.slice(-8)"));
 });
+
+check("live auto coordinator preserves per-account individual prompt above legacy shared persona",()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(bridge.includes("prompt:[p?.prompt?.trim(),profile?.description?.trim()]"));
+ assert.ok(bridge.includes("[기존 마스터 계정 참고 설명]"));
+ assert.ok(bridge.includes("name:p?.name||profile?.name||fallback.name"));
+});
