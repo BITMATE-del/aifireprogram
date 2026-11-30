@@ -170,6 +170,7 @@ async def deliver_approved(session:ClientSession,connection:Connection,chat_id:i
 
 async def run():
     connections:dict[str,Connection]={}
+    group_diagnostic_seen:dict[int,tuple[float,str]]={}
     timeout=ClientTimeout(total=55)
     async with ClientSession(timeout=timeout) as session:
         next_refresh=0.0
@@ -211,6 +212,26 @@ async def run():
                             log.info("Director result; group=%s account=%s result=%s",
                                      chat_id,connection.account_id,
                                      decision.get("decision") or decision.get("error"))
+                        # Query saved status occasionally, not on every 8-second
+                        # poll. This exposes why HTTP 200 can still mean no reply.
+                        if isinstance(decision,dict) and decision.get("idle")!="coordinator":
+                            now_diag=asyncio.get_running_loop().time()
+                            previous=group_diagnostic_seen.get(chat_id)
+                            if not previous or now_diag-previous[0]>=90:
+                                status=await bridge_json(session,"GET","/api/auto-conversation",params={"chatId":str(chat_id)})
+                                if isinstance(status,dict):
+                                    diag=status.get("diagnostic") or {}
+                                    marker="|".join(str(v or "") for v in [
+                                        status.get("lastDecisionStatus"),status.get("lastError"),
+                                        diag.get("state"),decision.get("idle")])
+                                    if not previous or marker!=previous[1] or now_diag-previous[0]>=300:
+                                        log.info("Director diagnostic; group=%s active=%s idle=%s last=%s diagnostic=%s assigned=%s online=%s personas=%s apiKey=%s error=%s",
+                                            chat_id,decision.get("active"),decision.get("idle"),
+                                            status.get("lastDecisionStatus"),diag.get("state"),
+                                            diag.get("assigned"),diag.get("online"),
+                                            diag.get("withPersona"),diag.get("hasAiKey"),
+                                            str(status.get("lastError") or "")[:140])
+                                    group_diagnostic_seen[chat_id]=(now_diag,marker)
                         await deliver_approved(session,connection,chat_id)
                 tasks=[process_group(connection,chat_id)
                        for connection in list(connections.values())
