@@ -15,8 +15,13 @@ type Persona={id:string;name:string;role:string;style:string;risk:number;frequen
 type Assign={accountId:string;groupId:string;personaId:string;mode:string};
 type TenantState={accounts:Acc[];groups:{id:string;name:string}[];people:Persona[];assignments:Assign[];messages:unknown[];activeGroup:string;conversationPrompt:string};
 function localState(raw:TenantState,id:string){
- return {...raw,accounts:raw.accounts.map(a=>({...a,id:tenantLocalAccountId(id,a.id)||""})),
-  assignments:raw.assignments.map(a=>({...a,accountId:tenantLocalAccountId(id,a.accountId)||""}))};
+ const localPersona=(personaId:string)=>personaId.startsWith("persona:")?
+  "persona:"+(tenantLocalAccountId(id,personaId.slice(8))||""):personaId;
+ return {...raw,
+  accounts:raw.accounts.map(a=>({...a,id:tenantLocalAccountId(id,a.id)||""})),
+  people:raw.people.map(p=>({...p,id:localPersona(p.id)})),
+  assignments:raw.assignments.map(a=>({...a,
+   accountId:tenantLocalAccountId(id,a.accountId)||"",personaId:localPersona(a.personaId)}))};
 }
 async function ownsGroup(id:string,chatId:string){return (await tenantOwnerForChat(chatId))===id}
 export async function GET(req:NextRequest){
