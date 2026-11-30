@@ -23,7 +23,6 @@ export default function UnifiedPersonaEditor({accounts,value,onSave}:{accounts:A
   setNotice("통합 대화 프롬프트를 반영했습니다. 서버 자동 저장 후 실제 디렉터에서 사용됩니다.");
  }
  function starter(){
-  if(draft.trim()&&draft!==value&&!confirm("현재 수정 중인 내용 대신 6인 예시를 불러올까요?"))return;
   setDraft(createMasterPrompt(accounts));
   setNotice("현재 계정 ID를 연결한 초안을 생성했습니다. 인물 설명을 수정한 뒤 저장하세요.");
  }
