@@ -16,6 +16,7 @@ import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-o
 import {peerSensitivityThreshold,shouldReconsiderPeerSilence,PEER_DIALOGUE_RULES} from "../../../lib/peer-continuation-policy";
 import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
 import {classifyChatMoment,chatMomentPrompt} from "../../../lib/conversation-moment";
+import {shouldConsiderSocialReply,shouldReconsiderSocialSilence,SOCIAL_DECISION_RULES} from "../../../lib/social-reaction-policy";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -111,10 +112,11 @@ export async function POST(req:NextRequest){
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
   const chatMoment=classifyChatMoment(human||topic,history.slice(-2).map(x=>x.text).join(" "));
   const socialStyle=chatMomentPrompt(chatMoment);
+  const socialReplyEligible=shouldConsiderSocialReply({sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,kind:dialogueAnalysis.kind,moment:chatMoment,message:human||topic});
   const orchestrationRules=directivePrompt(dialogueDirective);
   // An explicit sign-off is not a market analysis requiring a synthetic
   // farewell. Respect genuine questions by classifying them before closing.
-  if(directorMode&&dialogueDirective.priority==="LISTEN"&&!dialogueAnalysis.hasUnansweredQuestion){
+  if(directorMode&&dialogueDirective.priority==="LISTEN"&&!dialogueAnalysis.hasUnansweredQuestion&&!socialReplyEligible){
    return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"FLOW_CLOSED",
     flowPhase:flowPlan.phase,flowTarget:flowPlan.target,
     decisionReason:"발제자가 대화를 명확히 마무리해 후속 발언을 생성하지 않았습니다.",
@@ -128,7 +130,7 @@ export async function POST(req:NextRequest){
   const idFromSlot=new Map(roster.map((p,i)=>[p.speakerId,speakers[i]]));
   const directorInstructions=directorMode?[
     "모든 메시지에 반응할 필요는 없습니다. 전체 문맥을 먼저 읽고 정말 도움이 될 때만 decision=reply로 판단합니다.",
-    "인사, 짧은 감탄, 이미 답이 나온 질문, 사람이 서로 대화 중인 경우는 decision=silent를 우선합니다.",
+    socialReplyEligible?"실제 인사·마무리 글입니다. 적극 반응 설정이므로 시황 분석 정보가 없다는 이유만으로 무조건 침묵하지 마세요. 한 명의 짧고 자연스러운 인사가 의미 있는지 평가하고 필요 없으면 침묵하세요.":"이미 답이 나온 질문, 내용 없는 감탄, 실제 회원 간 충분한 대화에는 decision=silent를 우선합니다.",
     "상황에 맞는 한 명만 우선 선택합니다. 서버가 실제 발송 후 별도의 판단 호출을 하므로 한 번에 1개의 발언만 반환하세요.",
     "followUp=true이면 먼저 지금까지의 대화에서 이번 답변이 전문가 원문에 답하는 것인지, 직전 AI 참여자의 의견을 받는 것인지 선택하세요. 둘 중 실제로 이어갈 가치가 있는 쪽을 선택하고 필요 없으면 침묵합니다.",
     "후속 턴은 이전 계정과 다른 계정만 후보로 전달됩니다. 구체적인 새 관점이 없다면 silent로 종료합니다.",
@@ -177,6 +179,7 @@ export async function POST(req:NextRequest){
     orchestrationRules,
     "실제 대화의 상황과 반응 목적에 맞춘 말투 지침:",
     socialStyle,
+    ...(socialReplyEligible?[SOCIAL_DECISION_RULES]:[]),
     "각 계정의 voiceGuidance는 고유 말투 참고이며, 선택된 계정의 personalPrompt가 최우선입니다. 다른 계정의 voiceGuidance는 선택된 발언에 섞지 마십시오.",
     "최근 발언과 같은 끝맺음 표현을 계속 사용하지 마세요. 특히 모든 계정이 ~네요/~같아요/~겠네요만 쓰는 현상을 피하고, 개인마다 말투와 발언 목적을 다르게 하세요.",
     "일반 참여자들이 모두 ~다, ~습니다, ~했습니다로 끝나는 공문체를 사용하지 않도록 하세요. 각자의 성격과 말투를 살려 짧고 자연스러운 존댓말을 쓰세요.",
@@ -226,21 +229,25 @@ export async function POST(req:NextRequest){
   // The initial model regularly returns DIRECTOR_SILENT to substantive expert
   // briefings despite sensitivity 1-3. Perform one targeted SECOND evaluation,
   // never an automatic message, and retain the same safety and dedup filters.
+  const reconsiderSocial=directorMode&&shouldReconsiderSocialSilence({
+    sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,isSocial:socialReplyEligible,
+    decision:parsed.decision,turnCount:Array.isArray(parsed.turns)?parsed.turns.length:0
+  });
   if(shouldReconsiderSilent({director:directorMode,followUp,
     sensitivityLevel:runtimeSettings.sensitivityLevel,message:human||topic,
-    firstDecision:parsed.decision,firstTurns:Array.isArray(parsed.turns)?parsed.turns.length:0})){
+    firstDecision:parsed.decision,firstTurns:Array.isArray(parsed.turns)?parsed.turns.length:0})||reconsiderSocial){
    try{
     const second=await fetch("https://api.openai.com/v1/chat/completions",{
      method:"POST",
      headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
      body:JSON.stringify({
       ...modelRequestOptions("director",1800),
-      messages:[{role:"system",content:description+"\\n[적극 반응 모드 재검토] 앞선 판단이 silent였습니다. 구체적인 시장 브리핑에서는 새 데이터나 허위 투자 경험을 만들지 않고도 다른 판단 기준이나 위험 요인을 짧게 덧붙일 수 있는지 다시 확인하세요. 말할 가치가 있는 경우에만 제공된 P번호 중 하나를 골라 한두 문장으로 답하세요. 중복, 수익 보장, 가짜 사실, 의미 없는 공감은 금지합니다. 이미 사람의 대화가 충분하거나 새로운 관점이 없으면 여전히 silent를 선택하세요. JSON decision,relevanceScore,reason,turns 한 개만 반환합니다."},
+      messages:[{role:"system",content:description+"\\n"+(reconsiderSocial?"[인사·마무리 재검토] 새로운 시장 분석이 없더라도 한 계정이 실제 메시지에 한 번 짧게 인사하거나 공감할 가치가 있는지 판단하세요. 기존 사람들의 인사가 충분하면 침묵하고 AI끼리 줄줄이 칭찬을 이어가지 마세요.":"[시장 브리핑 재검토] 앞선 판단이 silent였습니다. 새로운 사실이나 투자 경험을 지어내지 않고 구체적으로 반응할 가치가 있는지 판단하세요. 중복·과잉 반응은 침묵하세요.")+" JSON decision,relevanceScore,reason,turns를 반환합니다."},
        {role:"user",content:JSON.stringify({
         topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,personas:roster,history,
         groupMemory:str(input?.groupMemory,600),accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         followUp:false,marketData:"실시간 시세 미연동",
-        request:"새로운 사실을 발명하지 않으면서 제공된 브리핑에 구체적인 보완 의견이 있는가? 있다면 적합한 AI 계정 하나의 의견을 선택하세요."
+        request:reconsiderSocial?"실제 인사·마무리 메시지에 자연스러운 한 명의 짧은 응답이 필요한가?":"주어진 시장 메시지에 새로운 사실을 꾸미지 않고 구체적으로 반응할 가치가 있는가?"
        })}]
      }),signal:AbortSignal.timeout(18000),cache:"no-store"
     });
