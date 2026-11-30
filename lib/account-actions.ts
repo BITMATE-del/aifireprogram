@@ -12,7 +12,7 @@ export async function accountActionDb(){
     message text NOT NULL DEFAULT '',
     created_at timestamptz NOT NULL DEFAULT now(),
     claimed_at timestamptz,completed_at timestamptz,
-    CHECK(action_type IN ('join_group','change_name','change_photo')),
+    CHECK(action_type IN ('join_group','change_name','change_photo','refresh_groups')),
     CHECK(state IN ('pending','processing','success','failed'))
    )`);
    await db.query("CREATE INDEX IF NOT EXISTS moment_account_action_work ON moment_account_actions(state,id)");
