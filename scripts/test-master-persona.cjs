@@ -37,3 +37,14 @@ console.log("PASS: discussion API accepts the complete 50-account persona roster
 
 assert.match(discussionSource,/P\?0\*\(\\d\{1,3\}\)/);
 console.log("PASS: speaker P100 can be resolved in a full 100-account roster");
+
+const workspaceSource=fs.readFileSync(path.join(__dirname,"..","app","workspace.tsx"),"utf8");
+const masterEditorSource=fs.readFileSync(path.join(__dirname,"..","app","unified-persona-editor.tsx"),"utf8");
+const individualEditorSource=fs.readFileSync(path.join(__dirname,"..","app","individual-prompt-editor.tsx"),"utf8");
+assert.ok(workspaceSource.includes('setConversationPrompt(value)'));
+assert.ok(!workspaceSource.includes('setPersonas(prev=>[...prev.filter(p=>!p.id.startsWith("master-"))'));
+assert.ok(workspaceSource.includes('accountTab==="individual"'));
+assert.ok(masterEditorSource.includes("마스터 프롬프트 저장"));
+assert.ok(individualEditorSource.includes("이 계정 프롬프트 저장"));
+assert.ok(discussionSource.includes("communityStyleNotes,"));
+console.log("PASS: master and individual prompt editing paths are separated");
