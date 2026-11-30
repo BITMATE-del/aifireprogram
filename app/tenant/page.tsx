@@ -1,0 +1,151 @@
+"use client";
+import {useEffect,useMemo,useState} from "react";
+import {Activity,KeyRound,Users,MessageCircle,RefreshCw,LogOut,ShieldCheck,Plus} from "lucide-react";
+import TelegramPhoneLogin from "../telegram-phone-login";
+import "../workspace.css";
+type Account={id:string;name:string;note:string;enabled:boolean};
+type Persona={id:string;name:string;role:string;style:string;prompt:string;interests:string;frequency:string};
+type Group={id:string;name:string};
+type State={accounts:Account[];groups:Group[];people:Persona[];assignments:{accountId:string;groupId:string;personaId:string;mode:string}[];conversationPrompt:string};
+type Credential={accountId:string;status:{telegramApiId:boolean;telegramApiHash:boolean;telegramSession:boolean;openaiApiKey:boolean}};
+type Discovery={accountId:string;chatId:string;title:string};
+type GroupStatus={id:string;status:{enabled:boolean;settings:{maxReplies:number;minReplies:number;sensitivityLevel:number;allowFollowups:boolean;timingMode:string;autoMinSeconds:number;autoMaxSeconds:number;fixedDelaySeconds:number;observeSeconds:number;expirySeconds:number;groupCooldownSeconds:number}}};
+type TenantData={license:{label:string;expiresAt:string;maxAccounts:number};state:State;version:number;discovered:Discovery[];credentials:Credential[];groupStatuses:GroupStatus[]};
+const panel:React.CSSProperties={background:"white",border:"1px solid #dce5e1",borderRadius:15,padding:20,marginTop:16};
+const field:React.CSSProperties={display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,border:"1px solid #cbd9d3",borderRadius:8,font:"inherit"};
+const button:React.CSSProperties={padding:"10px 15px",borderRadius:9,cursor:"pointer",background:"white",border:"1px solid #bcd2c7",fontWeight:600};
+export default function TenantPage(){
+ const [data,setData]=useState<TenantData|null>(null),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
+ const [tab,setTab]=useState<"accounts"|"groups"|"persona"|"operation">("accounts");
+ const [localId,setLocalId]=useState(""),[accountName,setAccountName]=useState("");
+ const [selected,setSelected]=useState(""),[groupId,setGroupId]=useState("");
+ const [secret,setSecret]=useState(""),[secretField,setSecretField]=useState<"telegramApiId"|"telegramApiHash"|"openaiApiKey">("telegramApiId");
+ const [persona,setPersona]=useState({name:"",role:"일반 참여",style:"",interests:"",frequency:"balanced",prompt:""});
+ const [master,setMaster]=useState("");
+ async function refresh(){
+  const r=await fetch("/api/tenant-engine",{cache:"no-store"});const j=await r.json();
+  if(!r.ok)throw Error(j.error||"조회 실패");
+  setData(j);
+  if(!selected&&j.state.accounts.length)setSelected(j.state.accounts[0].id);
+  if(!groupId&&j.state.groups.length)setGroupId(j.state.groups[0].id);
+ }
+ useEffect(()=>{void refresh().catch(e=>setError(e instanceof Error?e.message:"조회 실패"))},[]);
+ useEffect(()=>{if(data)setMaster(data.state.conversationPrompt||"")},[data?.version]);
+ const accounts=data?.state.accounts||[];
+ const groups=data?.state.groups||[];
+ const currentPersona=useMemo(()=>data?.state.people.find(p=>p.id==="persona:lic_"+(data?.state.assignments[0]?.accountId?.match(/^lic_([a-f0-9]{32})_/)?.[1]||"")+"_"+selected)
+  ||data?.state.people.find(p=>p.id.endsWith("_"+selected)),[data,selected]);
+ useEffect(()=>{
+  if(!data)return;
+  // Account-bound persona IDs use the private namespace, never visible to other tenants.
+  const p=data.state.people.find(x=>x.id.endsWith("_"+selected));
+  setPersona({name:p?.name||accounts.find(x=>x.id===selected)?.name||"",role:p?.role||"일반 참여",
+   style:p?.style||"",interests:p?.interests||"",frequency:p?.frequency||"balanced",prompt:p?.prompt||""});
+ },[selected,data?.version]);
+ const credential=data?.credentials.find(x=>x.accountId===selected)?.status;
+ const groupStatus=data?.groupStatuses.find(x=>x.id===groupId)?.status;
+ async function act(payload:Record<string,unknown>){
+  setBusy(true);setError("");setNotice("");
+  try{
+   const r=await fetch("/api/tenant-engine",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+   const j=await r.json();if(!r.ok)throw Error(j.error||"저장 실패");
+   setNotice("적용되었습니다.");await refresh();
+  }catch(e){setError(e instanceof Error?e.message:"저장 실패")}finally{setBusy(false)}
+ }
+ async function logout(){await fetch("/api/license-session",{method:"DELETE"});location.assign("/license")}
+ const chosen=accounts.find(x=>x.id===selected);
+ return <main style={{maxWidth:1120,margin:"0 auto",padding:"24px 18px 72px",fontFamily:"system-ui",color:"#18382d"}}>
+  <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:15}}>
+   <div><div style={{display:"flex",alignItems:"center",gap:8,color:"#157452"}}><ShieldCheck size={23}/> 라이선스 운영센터</div>
+    <h1 style={{margin:"5px 0",fontSize:28}}>AI 커뮤니티 엔진</h1>
+    {data&&<p style={{color:"#66796f",margin:0}}>{data.license.label} · 만료 {new Date(data.license.expiresAt).toLocaleDateString("ko-KR")} · 계정 {accounts.length}/{data.license.maxAccounts}</p>}
+   </div>
+   <div style={{display:"flex",gap:8}}><button style={button} onClick={()=>void refresh().catch(e=>setError(String(e)))}><RefreshCw size={14}/> 새로고침</button>
+   <button style={button} onClick={()=>void logout()}><LogOut size={14}/> 로그아웃</button></div>
+  </header>
+  {error&&<p role="alert" style={{background:"#fff2f2",color:"#a32121",padding:14,borderRadius:10}}>{error}</p>}
+  {notice&&<p role="status" style={{background:"#ecfdf5",color:"#145c43",padding:14,borderRadius:10}}>{notice}</p>}
+  {!data?<section style={panel}>작업공간을 확인하는 중입니다.</section>:<>
+   <nav style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:23}}>
+    {([["accounts","계정 연결"],["groups","그룹 배정"],["persona","페르소나"],["operation","자동 대화"]] as const).map(([id,title])=>
+     <button style={{...button,background:tab===id?"#145c43":"white",color:tab===id?"white":"#244d3e"}}
+      key={id} onClick={()=>setTab(id)}>{title}</button>)}
+   </nav>
+   {tab==="accounts"&&<>
+    <section style={panel}>
+     <h2 style={{fontSize:19,display:"flex",gap:8,alignItems:"center"}}><Plus size={19}/> 텔레그램 계정 등록</h2>
+     <p style={{color:"#61776c"}}>라이선스마다 별도의 계정과 암호화된 인증 정보를 사용합니다. 본인이 소유한 텔레그램 계정만 연결하세요.</p>
+     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12}}>
+      <label>계정 ID (영문/숫자)<input style={field} value={localId} onChange={e=>setLocalId(e.target.value)} placeholder="user01"/></label>
+      <label>표시 이름<input style={field} value={accountName} onChange={e=>setAccountName(e.target.value)} placeholder="김대리"/></label>
+     </div>
+     <button style={{...button,marginTop:12}} disabled={busy||!localId||accounts.length>=data.license.maxAccounts}
+      onClick={()=>void act({action:"account",accountId:localId,name:accountName}).then(()=>{setSelected(localId);setLocalId("");setAccountName("")})}>계정 등록</button>
+    </section>
+    <section style={panel}>
+     <h2 style={{fontSize:19}}>계정별 API 및 텔레그램 연결</h2>
+     <label>계정 선택<select style={field} value={selected} onChange={e=>setSelected(e.target.value)}>
+      {accounts.map(a=><option key={a.id} value={a.id}>{a.name} ({a.id})</option>)}</select></label>
+     {chosen&&<>
+      <p style={{fontSize:13,color:"#60776b"}}>API ID: {credential?.telegramApiId?"등록됨":"미등록"} · API HASH: {credential?.telegramApiHash?"등록됨":"미등록"} · OpenAI: {credential?.openaiApiKey?"등록됨":"미등록"} · 텔레그램 세션: {credential?.telegramSession?"연결됨":"미연결"}</p>
+      <label>API 정보 종류<select style={field} value={secretField} onChange={e=>setSecretField(e.target.value as typeof secretField)}>
+       <option value="telegramApiId">텔레그램 API ID</option><option value="telegramApiHash">텔레그램 API HASH</option><option value="openaiApiKey">OpenAI API 키</option></select></label>
+      <label>값 입력 (저장 후 재표시하지 않습니다)<input style={field} type={secretField==="telegramApiId"?"text":"password"} value={secret}
+       onChange={e=>setSecret(e.target.value)} autoComplete="off"/></label>
+      <button style={{...button,marginTop:10}} disabled={busy||!secret.trim()}
+       onClick={()=>void act({action:"credential",accountId:selected,field:secretField,value:secret}).then(()=>setSecret(""))}>API 정보 저장</button>
+      <div style={{marginTop:20}}><TelegramPhoneLogin accountId={selected} onConnected={()=>void refresh()}/></div>
+     </>}
+    </section>
+   </>}
+   {tab==="groups"&&<section style={panel}>
+    <h2 style={{fontSize:19}}><Users size={19} style={{verticalAlign:"middle"}}/> 텔레그램 그룹 선택</h2>
+    <p>계정을 연결하면 참여한 그룹이 자동으로 검색됩니다. 그룹을 소유한 다른 라이선스가 있으면 중복 배정할 수 없습니다.</p>
+    <label>계정<select style={field} value={selected} onChange={e=>setSelected(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+    <div style={{display:"grid",gap:9,marginTop:15}}>
+     {data.discovered.filter(d=>d.accountId===selected).map(d=><div key={d.chatId} style={{border:"1px solid #dae6e0",borderRadius:10,padding:12,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+      <div><b>{d.title}</b><div style={{fontSize:12,color:"#71867a"}}>{d.chatId}</div></div>
+      <button style={button} disabled={busy||data.state.assignments.some(a=>a.accountId===selected&&a.groupId===d.chatId)}
+       onClick={()=>void act({action:"group",accountId:selected,chatId:d.chatId})}>{data.state.assignments.some(a=>a.accountId===selected&&a.groupId===d.chatId)?"선택됨":"이 그룹에 배정"}</button>
+     </div>)}
+     {!data.discovered.some(d=>d.accountId===selected)&&<p style={{color:"#61786d"}}>발견된 그룹이 없습니다. 텔레그램 연결 후 계정을 그룹에 참가시키고 새로고침하세요.</p>}
+    </div>
+   </section>}
+   {tab==="persona"&&<section style={panel}>
+    <h2 style={{fontSize:19}}><MessageCircle size={19} style={{verticalAlign:"middle"}}/> 개별 페르소나</h2>
+    <label>계정<select style={field} value={selected} onChange={e=>setSelected(e.target.value)}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+    {chosen&&<div style={{display:"grid",gap:13,marginTop:14}}>
+     <label>페르소나 이름<input style={field} value={persona.name} onChange={e=>setPersona({...persona,name:e.target.value})}/></label>
+     <label>역할<input style={field} value={persona.role} onChange={e=>setPersona({...persona,role:e.target.value})}/></label>
+     <label>말투 / 성향<input style={field} value={persona.style} onChange={e=>setPersona({...persona,style:e.target.value})}/></label>
+     <label>관심 주제<input style={field} value={persona.interests} onChange={e=>setPersona({...persona,interests:e.target.value})}/></label>
+     <label>발언 빈도<select style={field} value={persona.frequency} onChange={e=>setPersona({...persona,frequency:e.target.value})}>
+      <option value="quiet">과묵</option><option value="balanced">보통</option><option value="active">적극</option></select></label>
+     <label>개별 프롬프트<textarea style={{...field,minHeight:130,resize:"vertical"}} value={persona.prompt} onChange={e=>setPersona({...persona,prompt:e.target.value})}/></label>
+     <button style={button} disabled={busy} onClick={()=>void act({action:"persona",accountId:selected,...persona})}>개별 성격 저장</button>
+    </div>}
+   </section>}
+   {tab==="operation"&&<>
+    <section style={panel}>
+     <h2 style={{fontSize:19}}><Activity size={19} style={{verticalAlign:"middle"}}/> 그룹 자동 대화 운영</h2>
+     <label>그룹 선택<select style={field} value={groupId} onChange={e=>setGroupId(e.target.value)}>
+      {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
+     {groupStatus&&<div style={{marginTop:16}}>
+      <p><b>작동 상태:</b> {groupStatus.enabled?"작동 중":"정지"} · <b>최대 발언:</b> {groupStatus.settings.maxReplies}회 · <b>예민도:</b> {groupStatus.settings.sensitivityLevel}/10</p>
+      <button style={{...button,background:groupStatus.enabled?"#f5f5f5":"#145c43",color:groupStatus.enabled?"#333":"white"}} disabled={busy}
+       onClick={()=>void act({action:"start",chatId:groupId,enabled:!groupStatus.enabled})}>{groupStatus.enabled?"작동 정지":"작동 시작"}</button>
+      <button style={{...button,marginLeft:10}} disabled={busy}
+       onClick={()=>void act({action:"settings",chatId:groupId,settings:{...groupStatus.settings,maxReplies:3,allowFollowups:true,sensitivityLevel:3}})}>티키타카 추천 설정 (최대 3회)</button>
+     </div>}
+     {!groups.length&&<p style={{color:"#64786b"}}>그룹 배정부터 진행하세요.</p>}
+    </section>
+    <section style={panel}>
+     <h2 style={{fontSize:19}}><KeyRound size={19} style={{verticalAlign:"middle"}}/> 내 그룹 마스터 프롬프트</h2>
+     <p style={{color:"#657c70"}}>기본 대화 엔진과 개별 계정 페르소나는 유지하면서 그룹의 운영 지침을 지정합니다.</p>
+     <textarea style={{...field,minHeight:180,resize:"vertical"}} value={master} onChange={e=>setMaster(e.target.value)} placeholder="그룹 운영 원칙"/>
+     <button style={{...button,marginTop:12}} disabled={busy} onClick={()=>void act({action:"master",prompt:master})}>마스터 지침 저장</button>
+    </section>
+   </>}
+  </>}
+ </main>;
+}
