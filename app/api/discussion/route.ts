@@ -1,6 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {effectiveAccountSecret} from "../../../lib/credential-vault";
-import {recordUsage} from "../../../lib/ai-usage";
+import {modelRequestOptions,routedModel,recordModelCompletion} from "../../../lib/ai-model-routing";
 import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {workspaceKeyForChat,tenantOwnerForChat} from "../../../lib/tenant-workspace";
@@ -204,10 +204,7 @@ export async function POST(req:NextRequest){
     method:"POST",
     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
     body:JSON.stringify({
-      model:process.env.OPENAI_MODEL||"gpt-4o-mini",
-      response_format:{type:"json_object"},
-      temperature:0.7,
-      max_tokens:1200,
+      ...modelRequestOptions("director",3200),
       messages:[{role:"system",content:description},{role:"user",content:JSON.stringify({topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,isDirectQuestion,personas:roster,history,directorMode,followUp,conversationStep,lastAiTurn:followUp?input?.lastAiTurn:null,
         groupMemory:str(input?.groupMemory,600),communityStyleNotes,
         accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
@@ -217,21 +214,7 @@ export async function POST(req:NextRequest){
   });
   if(!response.ok)return NextResponse.json({error:response.status===429?"AI API 요청 한도에 도달했습니다.":"AI 모델 호출에 실패했습니다. 서버 모델 및 API 설정을 확인하세요.",status:response.status},{status:502});
   const result=await response.json();
-  // Record the provider-reported usage, even if the generated JSON later fails parsing.
-  const usage=result?.usage;
-  if(usage&&Number.isFinite(usage.prompt_tokens)&&Number.isFinite(usage.completion_tokens)){
-   try{
-    await recordUsage({
-      accountId:billedAccountId||"__server_default__",
-      groupId:str(input?.groupId,120),
-      model:String(result?.model||process.env.OPENAI_MODEL||"gpt-4o-mini"),
-      requestId:typeof result?.id==="string"?result.id:null,
-      prompt:Math.max(0,Math.trunc(usage.prompt_tokens)),
-      completion:Math.max(0,Math.trunc(usage.completion_tokens)),
-      cached:Math.max(0,Math.trunc(usage.prompt_tokens_details?.cached_tokens||0))
-    });
-   }catch(error){console.error("AI usage ledger write failed",error instanceof Error?error.name:"unknown");}
-  }
+  await recordModelCompletion(result,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("director")});
 
   let parsed:{decision?:unknown;relevanceScore?:unknown;reason?:unknown;followupRelation?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
   try{parsed=JSON.parse(result?.choices?.[0]?.message?.content||"{}")}catch{return NextResponse.json({error:"AI 응답 형식을 해석할 수 없습니다."},{status:502});}
@@ -246,9 +229,7 @@ export async function POST(req:NextRequest){
      method:"POST",
      headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
      body:JSON.stringify({
-      model:process.env.OPENAI_MODEL||"gpt-4o-mini",
-      response_format:{type:"json_object"},
-      temperature:0.55,max_tokens:450,
+      ...modelRequestOptions("director",1800),
       messages:[{role:"system",content:description+"\\n[적극 반응 모드 재검토] 앞선 판단이 silent였습니다. 구체적인 시장 브리핑에서는 새 데이터나 허위 투자 경험을 만들지 않고도 다른 판단 기준이나 위험 요인을 짧게 덧붙일 수 있는지 다시 확인하세요. 말할 가치가 있는 경우에만 제공된 P번호 중 하나를 골라 한두 문장으로 답하세요. 중복, 수익 보장, 가짜 사실, 의미 없는 공감은 금지합니다. 이미 사람의 대화가 충분하거나 새로운 관점이 없으면 여전히 silent를 선택하세요. JSON decision,relevanceScore,reason,turns 한 개만 반환합니다."},
        {role:"user",content:JSON.stringify({
         topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,personas:roster,history,
@@ -265,13 +246,7 @@ export async function POST(req:NextRequest){
       parsed=next;
       console.info("AI director reconsideration produced a candidate",{groupId,level:runtimeSettings.sensitivityLevel});
      }else console.info("AI director reconsideration remained silent",{groupId});
-     const use=secondResult?.usage;
-     if(use&&Number.isFinite(use.prompt_tokens)&&Number.isFinite(use.completion_tokens)){
-      await recordUsage({accountId:billedAccountId||"__server_default__",groupId,
-       model:String(secondResult?.model||process.env.OPENAI_MODEL||"gpt-4o-mini"),
-       requestId:typeof secondResult?.id==="string"?secondResult.id:null,
-       prompt:Math.max(0,Math.trunc(use.prompt_tokens)),completion:Math.max(0,Math.trunc(use.completion_tokens)),
-       cached:Math.max(0,Math.trunc(use.prompt_tokens_details?.cached_tokens||0))}).catch(()=>{});
+     await recordModelCompletion(secondResult,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("director")});
      }
     }else console.warn("AI director reconsideration API returned non-200",{groupId,status:second.status});
    }catch(error){console.warn("AI director reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
@@ -288,8 +263,7 @@ export async function POST(req:NextRequest){
     const peerSecond=await fetch("https://api.openai.com/v1/chat/completions",{
      method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
      body:JSON.stringify({
-      model:process.env.OPENAI_MODEL||"gpt-4o-mini",response_format:{type:"json_object"},
-      temperature:0.72,max_tokens:360,
+      ...modelRequestOptions("director",1600),
       messages:[
        {role:"system",content:description+"\n[후속 대화 1회 재평가] 첫 판단은 silent였습니다. 원문 전체를 다시 분석하는 대신 마지막으로 말한 참여자(lastAiTurn)의 구체적인 생각을 기준으로, 다른 인물 한 명이 호응·짧은 질문·근거 있는 다른 관점을 낼 이유가 있는지 판단하세요. 사람 대화가 시작됐거나 발언이 부자연스럽다면 계속 silent. '네', '맞아요'만 반복하지 마세요. JSON decision,relevanceScore,reason,followupRelation,turns를 반환하세요."},
        {role:"user",content:JSON.stringify({topic,humanMessage:human,history,personas:roster,
@@ -306,13 +280,7 @@ export async function POST(req:NextRequest){
       parsed=candidate;
       console.info("Peer dialogue reconsideration selected reply",{groupId,conversationStep});
      }else console.info("Peer dialogue reconsideration confirmed silence",{groupId,conversationStep});
-     const use=reconsidered?.usage;
-     if(use&&Number.isFinite(use.prompt_tokens)&&Number.isFinite(use.completion_tokens)){
-      await recordUsage({accountId:billedAccountId||"__server_default__",groupId,
-       model:String(reconsidered?.model||process.env.OPENAI_MODEL||"gpt-4o-mini"),
-       requestId:typeof reconsidered?.id==="string"?reconsidered.id:null,
-       prompt:Math.max(0,Math.trunc(use.prompt_tokens)),completion:Math.max(0,Math.trunc(use.completion_tokens)),
-       cached:Math.max(0,Math.trunc(use.prompt_tokens_details?.cached_tokens||0))}).catch(()=>{});
+     await recordModelCompletion(reconsidered,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("director")});
      }
     }
    }catch(error){console.warn("Peer dialogue reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
@@ -366,8 +334,7 @@ export async function POST(req:NextRequest){
       const correction=await fetch("https://api.openai.com/v1/chat/completions",{
         method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
         body:JSON.stringify({
-          model:process.env.OPENAI_MODEL||"gpt-4o-mini",response_format:{type:"json_object"},
-          temperature:0.55,max_tokens:160,
+          ...modelRequestOptions("rewrite",600),
           messages:[
             {role:"system",content:[
               "당신은 전문가의 발제를 듣는 일반 투자 커뮤니티 AI 참여자입니다. 다른 사람을 가르치는 해설자나 전문가가 아닙니다.",
@@ -387,6 +354,7 @@ export async function POST(req:NextRequest){
       });
       if(correction.ok){
         const body=await correction.json();
+        await recordModelCompletion(body,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("rewrite")});
         const result=JSON.parse(body?.choices?.[0]?.message?.content||"{}");
         const rewritten=typeof result?.text==="string"?result.text.trim():"";
         if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision){
