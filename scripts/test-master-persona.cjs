@@ -48,3 +48,18 @@ assert.ok(masterEditorSource.includes("마스터 프롬프트 저장"));
 assert.ok(individualEditorSource.includes("이 계정 프롬프트 저장"));
 assert.ok(discussionSource.includes("communityStyleNotes,"));
 console.log("PASS: master and individual prompt editing paths are separated");
+
+const detailedSource=fs.readFileSync(path.join(__dirname,"..","lib","master-detailed.ts"),"utf8");
+const detailedCompiled=ts.transpileModule(detailedSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const detailed={};vm.runInNewContext(detailedCompiled,{exports:detailed,module:{exports:detailed}});
+assert.ok(detailed.MASTER_DETAILED_PROMPT.length>6000);
+for(const label of ["01. 우선순위","03. 침묵","05. 동일 계정","08. AI 사이","10. 공유 기억","11. 시장 정보","13. 발언 전","14. 판단 결과","15. 운영 성공"]){
+ assert.ok(detailed.MASTER_DETAILED_PROMPT.includes(label),"missing detailed director policy: "+label);
+}
+const previousShort="# 마스터 대화 디렉터 운영 규칙\\n실제 회원의 대화를 최우선으로 합니다.\\n발언할 충분한 이유가 없다면 SILENT를 선택합니다.";
+assert.equal(detailed.effectiveMasterPrompt(previousShort),detailed.MASTER_DETAILED_PROMPT);
+const custom="관리자 직접 작성: 사람 발언을 기다리세요.";
+assert.equal(detailed.effectiveMasterPrompt(custom),custom);
+assert.ok(discussionSource.includes("effectiveMasterPrompt"));
+assert.ok(discussionSource.includes("slice(0,18000)"));
+console.log("PASS: full master rules applied, short legacy default expanded, operator custom text preserved");
