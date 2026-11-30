@@ -299,3 +299,33 @@ check("live AI director receives last turn and chooses peer vs original relation
  assert.ok(bridge.includes("lastAiTurn:lastAi?"));
  assert.ok(bridge.includes("settings.allowFollowups"));
 });
+
+const incrementalFlowSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-flow-planner.ts"),"utf8");
+const incrementalFlowJS=ts.transpileModule(incrementalFlowSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const incrementalFlow={};vm.runInNewContext(incrementalFlowJS,{exports:incrementalFlow,module:{exports:incrementalFlow}});
+check("new channel exports extend rather than replace earlier multi-member HTML baseline",()=>{
+ assert.equal(incrementalFlow.PRESENTER_CONTINUITY_BASELINE.files,8);
+ assert.equal(incrementalFlow.PRESENTER_CONTINUITY_BASELINE.textMessages,6987);
+ assert.equal(incrementalFlow.PRESENTER_CONTINUITY_BASELINE.distinctVisibleAuthors,1);
+ assert.equal(nineExport.TELEGRAM_DIALOGUE_BASELINE.files,9);
+});
+check("conversation flow distinguishes presenter series, peer follow-up, topic change and closing",()=>{
+ const expert=[{speaker:"발제",text:"삼성전자 수급을 보겠습니다"},{speaker:"발제",text:"삼성전자 거래량 변화입니다"}];
+ const series=incrementalFlow.planConversationFlow({root:"삼성전자 상승 흐름",history:expert,followUp:false});
+ assert.equal(series.samePresenterSequence,true);
+ assert.equal(series.shouldAvoidArtificialContinuation,true);
+ const peer=incrementalFlow.planConversationFlow({root:"삼성전자 업황",history:expert,lastAiTurn:{speakerAccountId:"A",text:"실적이 더 중요하겠네요"},followUp:true});
+ assert.equal(peer.target,"LATEST_PARTICIPANT");
+ const close=incrementalFlow.planConversationFlow({root:"오늘은 여기서 마무리하겠습니다",history:expert,followUp:false});
+ assert.equal(close.phase,"CLOSE");
+ assert.equal(close.target,"LISTEN");
+ const shifted=incrementalFlow.planConversationFlow({root:"원유 가격 전망",history:[{speaker:"진행",text:"삼성전자 실적에 대한 안내"}],followUp:false});
+ assert.equal(shifted.phase,"SHIFT");
+});
+check("flow decisions reach production AI prompt, retaining original dialogue and persona rules",()=>{
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(api.includes("planConversationFlow({root:human||topic,history"));
+ assert.ok(api.includes("flowRules,"));
+ assert.ok(api.includes("dialogueEngineRules,"));
+ assert.ok(api.includes("personalPrompt:p.prompt"));
+});
