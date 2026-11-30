@@ -23,7 +23,13 @@ async function audit(db:Awaited<ReturnType<typeof autoDb>>,chatId:string,session
  [chatId,sessionId,step,decision,reason.slice(0,250),account||null]);
 }
 async function markPoll(client:{query:(statement:string,values?:unknown[])=>Promise<unknown>},chatId:string,status:string){
- await client.query("UPDATE moment_auto_groups SET last_poll_status=$2,last_poll_at=now() WHERE chat_id=$1",[chatId,status]);
+ const important=new Set(["no_online_account","no_personas","expired_inbox","no_eligible_candidates","ai_silent",
+  "max_turns","same_account_as_last_speaker","queued_first_reply","queued_followup","cancelled_new_human","generation_error",
+  "no_other_speaker"]);
+ await client.query(`UPDATE moment_auto_groups SET last_poll_status=$2,last_poll_at=now(),
+ last_decision_status=CASE WHEN $3::boolean THEN $2 ELSE last_decision_status END,
+ last_decision_at=CASE WHEN $3::boolean THEN now() ELSE last_decision_at END WHERE chat_id=$1`,
+ [chatId,status,important.has(status)]);
 }
 export async function GET(req:NextRequest){
  if(!authorizedBridge(req))return respond({error:"인증 실패"},401);
@@ -235,7 +241,7 @@ export async function GET(req:NextRequest){
   const reason=e instanceof Error?e.message.slice(0,170):"처리 오류";
   console.error("conversation decision",e instanceof Error?e.name:"unknown");
   await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]).catch(()=>{});
-  await db.query("UPDATE moment_auto_groups SET last_error=$2,last_poll_status='generation_error',last_poll_at=now() WHERE chat_id=$1",[chatId,reason]).catch(()=>{});
+  await db.query("UPDATE moment_auto_groups SET last_error=$2,last_poll_status='generation_error',last_poll_at=now(),last_decision_status='generation_error',last_decision_at=now() WHERE chat_id=$1",[chatId,reason]).catch(()=>{});
   return respond({active:true,error:"대화 판단 실패",reason},503);
  }
 }
