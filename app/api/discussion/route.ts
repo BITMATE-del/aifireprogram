@@ -314,6 +314,60 @@ export async function POST(req:NextRequest){
     // its visible nickname instead of an ID. Never guess for multiple accounts.
     return speakers.length===1?speakers[0]:undefined;
   };
+  // Sol chooses whether and who. Luna authors the final voice for that
+  // exact account. Existing output validation and anti-duplication still run.
+  if(parsed.decision!=="silent"&&Array.isArray(parsed.turns)&&parsed.turns.length){
+   const selected=parsed.turns.slice(0,directorMode?1:3);
+   const voiced=[] as NonNullable<typeof parsed.turns>;
+   for(const turn of selected){
+    const speaker=decodeSpeaker(turn?.speakerId);
+    if(!speaker){voiced.push(turn);continue;}
+    const voice=voiceProfileFor(speaker);
+    let lunaReply:Response;
+    try{
+     lunaReply=await fetch("https://api.openai.com/v1/chat/completions",{
+      method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+      body:JSON.stringify({
+       ...modelRequestOptions("chat",850),
+       messages:[
+        {role:"system",content:[
+         "당신은 텔레그램 커뮤니티에서 선택된 AI 참여 계정의 발언 한 개만 작성합니다. 중앙 디렉터가 이미 발언 필요성과 발언자를 결정했습니다.",
+         'JSON 객체 {"text":"자연스러운 발언"}만 응답하세요.',
+         "일반 참여자라면 정보를 듣고 반응하거나 직전 참여자의 발언에 구체적으로 호응합니다. 다른 사람에게 브리핑하거나 조언을 강요하지 않습니다.",
+         "계정별 personalPrompt와 voiceGuidance를 반영하고, 모든 계정이 동일한 ~습니다/~했습니다 종결을 반복하지 않도록 합니다.",
+         "허위 시세, 개인 투자 경험, 수익 결과를 꾸며내지 마세요. AI 계정 표시는 그룹에서 유지합니다.",
+         "디렉터의 draft는 의미 참고이며 표현을 그대로 따라 하지 않습니다. 의미 있는 반응이 불가능하다면 빈 text를 반환합니다."
+        ].join("\n")},
+        {role:"user",content:JSON.stringify({
+         expertMessage:human||topic,history:history.slice(-12),
+         previousAiTurn:followUp?input?.lastAiTurn:null,
+         persona:{name:speaker.name,role:speaker.role,participationRole:speaker.participationRole,
+          personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice)},
+         directorDraft:turn.text,intent:turn.intent,conversationStep,
+         followupRelation:parsed.followupRelation,flowPlan,dialogueDirective
+        })}
+       ]
+      }),signal:AbortSignal.timeout(24000),cache:"no-store"
+     });
+    }catch(error){
+     console.warn("Luna persona request unavailable",{groupId,reason:error instanceof Error?error.name:"unknown"});
+     return NextResponse.json({error:"일반 대화 모델 호출 오류로 발언을 전송하지 않았습니다.",model:routedModel("chat")},{status:502});
+    }
+    if(!lunaReply.ok){
+     console.warn("Luna persona non-200",{groupId,status:lunaReply.status});
+     return NextResponse.json({error:"일반 대화 모델 오류로 발언을 전송하지 않았습니다.",status:lunaReply.status},{status:502});
+    }
+    const lunaResult=await lunaReply.json();
+    await recordModelCompletion(lunaResult,{accountId:billedAccountId||"__server_default__",groupId,requestedModel:routedModel("chat")});
+    let finalText="";
+    try{
+     const payload=JSON.parse(lunaResult?.choices?.[0]?.message?.content||"{}");
+     if(typeof payload.text==="string")finalText=payload.text.trim();
+    }catch{}
+    voiced.push({...turn,text:finalText});
+   }
+   parsed={...parsed,turns:voiced};
+  }
   let rejectedSpeaker=0,rejectedRepeat=0,rejectedEmpty=0,rejectedRole=0;
   const rawTurns=directorMode&&parsed.decision==="silent"?[]:Array.isArray(parsed.turns)?parsed.turns:[];
   const polishedTurns=await Promise.all(rawTurns.slice(0,directorMode?1:3).map(async t=>{
