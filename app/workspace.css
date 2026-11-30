@@ -233,3 +233,10 @@
 .nxAccountActionRow small{color:#748981;overflow-wrap:anywhere}.nxAccountActionRow span.ok{color:#13826d}.nxAccountActionRow span.fail{color:#af5046}
 @media(max-width:1150px){.nxTelegramActionGrid{grid-template-columns:1fr}}
 @media(max-width:650px){.nxAccountActionRow{grid-template-columns:85px 1fr}.nxAccountActionRow small{grid-column:1 / -1}}
+
+/* Account-specific detailed persona prompt */
+.nxPersonaPromptLabel{display:flex!important;flex-direction:column;align-items:stretch;gap:9px}
+.nxPersonaPromptLabel>small{font-size:11px;font-weight:400;color:#7b958c}
+.nxPersonaPrompt{width:100%;min-height:230px;resize:vertical;white-space:pre-wrap;line-height:1.7;font-family:inherit;font-size:13px;padding:13px 15px;border:1px solid #c9ddd4;border-radius:10px;background:#fbfefa;color:#213d36}
+.nxPersonaPrompt:focus{border-color:#479f83;outline:2px solid rgba(59,151,119,.13)}
+.nxPersonaPromptCount{align-self:flex-end;font-size:11px;color:#8b9e97}
