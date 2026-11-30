@@ -46,10 +46,17 @@ check("avoid consecutive turns from same persona",()=>{
  const a=group(10),previous=a[0].accountId;
  assert.equal(eligibleConversationCandidates(a,new Map(),previous,1000000,2).some(p=>p.accountId===previous),false);
 });
-check("allow reasoned third-turn reentry after another persona",()=>{
- const people=group(2),lastSpoke=new Map([[people[0].accountId,1000000]]);
- const available=eligibleConversationCandidates(people,lastSpoke,people[1].accountId,1005000,3);
- assert.equal(available[0].accountId,people[0].accountId);
+check("follow-up participants have shorter cross-thread cooldown than fresh topics",()=>{
+ const people=group(3).map(x=>({...x,frequency:"balanced"}));
+ const lastSpoke=new Map([[people[0].accountId,1000000],[people[1].accountId,1000000]]);
+ const early=eligibleConversationCandidates(people,lastSpoke,people[2].accountId,1010000,2);
+ assert.equal(early.length,0);
+ const follow=eligibleConversationCandidates(people,lastSpoke,people[2].accountId,1040000,2);
+ assert.equal(follow.length,2);
+ const initial=eligibleConversationCandidates(people,lastSpoke,people[2].accountId,1040000,1);
+ assert.equal(initial.length,0);
+ const quiet=eligibleConversationCandidates([{accountId:"q",frequency:"quiet"}],new Map([["q",1000000]]),null,1040000,2);
+ assert.equal(quiet.length,0);
 });
 check("stop and new human invalidate pending decisions",()=>{
  assert.equal(mayQueueAiTurn(false,false,"deciding"),false);
@@ -268,4 +275,27 @@ check("nonexpert member must not preach like a professional analyst",()=>{
  assert.ok(director.includes("const polishedTurns=await Promise.all("));
  assert.ok(director.includes("isPresenterVoiceForMember(message)"));
  assert.ok(director.includes('role:"system"'));
+});
+
+const followupSource=fs.readFileSync(path.join(__dirname,"..","lib","followup-dialogue.ts"),"utf8");
+const followupCompiled=ts.transpileModule(followupSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const followup={};vm.runInNewContext(followupCompiled,{exports:followup,module:{exports:followup}});
+check("follow-up can reply to original message or previous AI with purposeful acknowledgment",()=>{
+ for(const mode of ["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"]){
+  assert.equal(followup.isFollowupRelation(mode),true);
+ }
+ assert.equal(followup.isFollowupRelation("FAKE_RELATION"),false);
+ assert.equal(followup.followupIsSubstantive("맞아요","PEER_ACK"),false);
+ assert.equal(followup.followupIsSubstantive("맞아요 기업마다 실적 차이가 있긴 하겠네요","PEER_ACK"),true);
+ assert.equal(followup.followupIsSubstantive("그럼 삼성전자 쪽 수급은 어떤가요?","PEER_QUESTION"),true);
+ assert.equal(followup.followupIsSubstantive("무조건 오른다","PEER_QUESTION"),false);
+});
+check("live AI director receives last turn and chooses peer vs original relationship",()=>{
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(discussion.includes("FOLLOWUP_RELATION_GUIDANCE"));
+ assert.ok(discussion.includes("followupRelation"));
+ assert.ok(discussion.includes("followupIsSubstantive"));
+ assert.ok(bridge.includes("lastAiTurn:lastAi?"));
+ assert.ok(bridge.includes("settings.allowFollowups"));
 });
