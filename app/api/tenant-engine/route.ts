@@ -48,7 +48,7 @@ export async function GET(req:NextRequest){
     db.query("SELECT turn_step,decision,reason,created_at FROM moment_conversation_decisions WHERE chat_id=$1 ORDER BY id DESC LIMIT 15",[selectedChat]),
     db.query("SELECT account_id,body,status,created_at,completed_at FROM moment_group_outbox WHERE chat_id=$1 ORDER BY id DESC LIMIT 20",[selectedChat])
    ]);
-   activity={messages:inbox.rows.reverse(),decisions:decisions.rows,outbox:outbox.rows};
+   activity={messages:inbox.rows.reverse(),decisions:decisions.rows,outbox:outbox.rows.map(x=>({...x,account_id:tenantLocalAccountId(license.id,String(x.account_id))||"등록 계정"}))};
   }
   return respond({license:{label:license.label,expiresAt:license.expires_at,maxAccounts:license.max_accounts},
    state:localState(original,license.id),version:Number(state.rows[0]?.version||1),
