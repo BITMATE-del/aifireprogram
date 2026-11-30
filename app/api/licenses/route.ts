@@ -1,6 +1,8 @@
 import {NextRequest,NextResponse} from "next/server";
 import {rootAuthorized} from "../../../lib/license-access";
 import {createLicense,listLicenses,updateLicense} from "../../../lib/license-store";
+import {tenantDb} from "../../../lib/tenant-workspace";
+import {autoDb} from "../../../lib/auto-conversation";
 import {sameSiteRequest} from "../../../lib/request-origin";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -37,6 +39,19 @@ export async function PATCH(req:NextRequest){
     (action==="extend"&&(!Number.isInteger(days)||Number(days)<1||Number(days)>3650)))
     return respond({error:"요청 정보를 확인하세요."},400);
   const license=await updateLicense(id,action as "pause"|"activate"|"revoke"|"extend",Number(days)||0);
-  return license?respond({ok:true,license}):respond({error:"라이선스가 없거나 이미 회수되었습니다."},404);
+  if(!license)return respond({error:"라이선스가 없거나 이미 회수되었습니다."},404);
+  // A suspended/revoked license must not leave unattended Telegram jobs in
+  // the queue, even when the worker remains connected until next refresh.
+  if(action==="pause"||action==="revoke"){
+   const db=await autoDb();await tenantDb();
+   const groups=await db.query("SELECT chat_id FROM moment_tenant_groups WHERE license_id=$1::uuid",[id]);
+   for(const row of groups.rows){
+    const chatId=String(row.chat_id);
+    await db.query("UPDATE moment_auto_groups SET enabled=false,updated_at=now() WHERE chat_id=$1",[chatId]);
+    await db.query("UPDATE moment_group_outbox SET status='cancelled',completed_at=now(),last_error='라이선스 정지 또는 회수' WHERE chat_id=$1 AND source_type='auto' AND status='pending'",[chatId]);
+    await db.query("UPDATE moment_conversation_sessions SET status='cancelled',updated_at=now() WHERE chat_id=$1 AND status IN ('observing','deciding','waiting','reevaluating')",[chatId]);
+   }
+  }
+  return respond({ok:true,license});
  }catch{return respond({error:"라이선스 변경에 실패했습니다."},503)}
 }
