@@ -201,3 +201,22 @@ check("reconsideration uses one bounded AI call and still passes dedup and safet
  assert.ok(route.includes('if(next&&next.decision==="reply"'));
  assert.ok(route.indexOf("shouldReconsiderSilent({director:directorMode")<route.indexOf("const normalize=(v:string)"));
 });
+
+const chatPresentationSource=fs.readFileSync(path.join(__dirname,"..","lib","chat-presentation.ts"),"utf8");
+const chatPresentationJS=ts.transpileModule(chatPresentationSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const chatPresentation={};vm.runInNewContext(chatPresentationJS,{exports:chatPresentation,module:{exports:chatPresentation}});
+check("Telegram HTML-grounded member messages are short and professional reports may have paragraphs",()=>{
+ const policy=chatPresentation.GROUP_CHAT_STYLE_RULES;
+ assert.ok(policy.includes("일반 참여 계정"));
+ assert.ok(policy.includes("전문가"));
+ assert.ok(policy.includes("실제 개행"));
+ const brief="반도체는 실적이 관건이겠네요";
+ assert.equal(chatPresentation.normalizeChatReply(brief,"member"),brief);
+ const raw="앞서 제시된 전망을 보면 기술적 반등 가능성은 남아 있습니다. 다만 외국인 수급이 이 구간에서 다시 유입되는지 확인하는 과정이 필요합니다. 단순히 주가만 반등했다는 이유로 매수세가 확정됐다고 해석하기는 어렵습니다.";
+ const formatted=chatPresentation.normalizeChatReply(raw,"expert");
+ assert.ok(formatted.includes("\\n\\n"));
+ assert.ok(chatPresentation.normalizeChatReply("첫 의견\\n\\n다른 관점","member").includes("\\n\\n"));
+ const route=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(route.includes("GROUP_CHAT_STYLE_RULES"));
+ assert.ok(route.includes("normalizeChatReply(str(reply.text"));
+});
