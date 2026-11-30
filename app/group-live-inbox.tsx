@@ -7,7 +7,7 @@ import {ConversationSettings} from "../lib/conversation-settings";
 type InboxMessage={id:string;chat_id:string;message_id:string;sender_name:string;body:string;observed_at:string};
 type Outgoing={id:string;account_id:string;body:string;status:string;last_error:string|null};
 type DirectorDecision={type:string|null;reason:string|null;accounts:string[]|null;status:string;completed_at:string|null;claimed_at:string};
-type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;lastDecisionStatus:string|null;lastDecisionAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
+type Runtime={diagnostic?:{assigned:number;online:number;withPersona:number;hasAiKey:boolean;unprocessedMessages:boolean;state:string};chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;lastDecisionStatus:string|null;lastDecisionAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
 const pollLabels:Record<string,string>={
  no_online_account:"활동 가능한 온라인 AI 계정이 없습니다. 계정 상태·그룹 배정을 확인하세요.",
  no_personas:"대화에 사용할 개별 프롬프트/페르소나가 없습니다. 계정별 설정과 그룹 배정을 확인하세요.",
@@ -92,7 +92,7 @@ export default function GroupLiveInbox({groupId}:{groupId:string}){
     <span className="nxAutoOnline">{online.length? <CheckCircle2 size={14}/>:<WifiOff size={14}/>} 실제 연결 계정 {online.length}개</span>
    </div>
    <p>실제 회원의 대화를 우선합니다. 필요할 때 AI 계정끼리도 이전 발언에 반응하며, 발언 후 다음 참여 여부를 다시 판단합니다. 메시지는 일반 채팅으로 전송합니다.</p>
-   {runtime?.session&&<p className="nxAutoSession"><strong>현재 대화:</strong> {runtime.session.status==="deciding"?"대화 판단 중":runtime.session.status==="waiting"?"발언 확인 및 다음 흐름 관찰":"대화 관찰 중"} · 발언 {runtime.session.turn_count}/3</p>}
+   {runtime?.session&&<p className="nxAutoSession"><strong>현재 대화:</strong> {runtime.session.status==="deciding"?"대화 판단 중":runtime.session.status==="waiting"?"발언 확인 및 다음 흐름 관찰":"대화 관찰 중"} · 발언 {runtime.session.turn_count}/{runtime.settings?.maxReplies??2}</p>}
    <div className="nxAutoControls">
     {runtime?.enabled?
      <button className="nxAutoStop" disabled={working} onClick={()=>void change(false)}><PauseCircle size={18}/> {working?"처리 중":"작동 정지"}</button>:
@@ -111,6 +111,16 @@ export default function GroupLiveInbox({groupId}:{groupId:string}){
     <div><small>{runtime.lastDecisionAt?new Date(runtime.lastDecisionAt).toLocaleString("ko-KR"):""}</small></div>
    </div>}
   </div>
+  {runtime?.diagnostic&&<div className="nxAutoNotice" style={{marginTop:12}}>
+   <strong>자동 반응 연결 진단</strong>
+   <p style={{margin:"7px 0"}}>그룹 배정 {runtime.diagnostic.assigned}개 · 온라인 발언 계정 {runtime.diagnostic.online}개 · 페르소나 정상 연결 {runtime.diagnostic.withPersona}개</p>
+   <p style={{margin:"7px 0"}}>AI API 키: {runtime.diagnostic.hasAiKey?"등록된 키 확인":"사용 가능한 키 정보 없음"} · 새 메시지: {runtime.diagnostic.unprocessedMessages?"판단 대기":"처리 또는 대기 완료"}</p>
+   {runtime.diagnostic.state==="no_assigned_accounts"&&<strong>해당 그룹에 발언 계정이 배정되지 않았습니다.</strong>}
+   {runtime.diagnostic.state==="no_online_account"&&<strong>그룹 배정 계정의 텔레그램 연결 상태를 확인하세요.</strong>}
+   {runtime.diagnostic.state==="no_personas"&&<strong>온라인 계정에 발언용 개별 페르소나가 연결되지 않았습니다.</strong>}
+   {runtime.diagnostic.state==="no_api_key"&&<strong>OpenAI 키가 확인되지 않았습니다. 계정 관리 → API 연결 설정을 확인하세요.</strong>}
+   {runtime.diagnostic.state==="ready"&&<small>기본 연결 조건은 충족했습니다. 마지막 실제 판단과 오류 내용을 함께 확인하세요.</small>}
+  </div>}
   {runtime?.lastError&&<div className="nxAutoError" role="alert">최근 AI 처리 오류: {runtime.lastError}</div>}
   {notice&&<div className="nxAutoNotice" role="status">{notice}</div>}
   <div className="nxDirectorLog">
