@@ -42,7 +42,7 @@ export async function POST(req:NextRequest){
    const old=(state.assignments as Assignment[]).find(x=>x.accountId===accountId&&x.groupId===chatId);
    const other=(state.assignments as Assignment[]).find(x=>x.accountId===accountId);
    const people=state.people as {id:string}[];
-   const personaId=[old?.personaId,other?.personaId,"p3",people[0]?.id].find(x=>x&&people.some(p=>p.id===x));
+   const personaId=["account-global-"+accountId,old?.personaId,other?.personaId,"p3",people[0]?.id].find(x=>x&&people.some(p=>p.id===x));
    if(!personaId){await client.query("ROLLBACK");return json({error:"설정할 페르소나가 없습니다. 먼저 계정 성격을 만들어주세요."},409)}
    nextAssignments.push({accountId,groupId:chatId,personaId,mode:old?.mode??"member"});
    await client.query(`INSERT INTO moment_group_approvals(account_id,chat_id,approved_at)
