@@ -37,6 +37,7 @@ export default function ConversationSettingsPanel({chatId,settings,onSaved}:Prop
    <button type="button" onClick={()=>setExpanded(x=>!x)}>{expanded?<ChevronUp size={16}/>:<ChevronDown size={16}/>} {expanded?"설정 접기":"설정 변경"}</button>
   </div>
   <p className="nxTip">반응 예민도 {draft.sensitivityLevel}단계 ({SENSITIVITY_LABELS[draft.sensitivityLevel-1]}) · 한 대화 {draft.minReplies}~{draft.maxReplies}명 · {draft.timingMode==="auto"?`자동 ${draft.autoMinSeconds}~${draft.autoMaxSeconds}초`:`고정 ${draft.fixedDelaySeconds}초`}</p>
+  {(!draft.allowFollowups||draft.maxReplies<2)&&<p className="nxTip" style={{fontWeight:700}}>현재 설정에서는 AI 티키타카가 이어질 수 없습니다. AI 간 후속 의견을 켜고 최대 반응 횟수를 2 이상으로 설정하세요. 1→2→1 세 턴은 최대 3으로 설정해야 합니다.</p>}
   {expanded&&<div style={{display:"grid",gap:18,marginTop:16}}>
    <div><strong>1. 반응 예민도 (10단계)</strong>
     <p className="nxTip">1단계는 작은 정보에도 반응을 적극 검토합니다. 10단계는 명확하게 도움이 되는 경우에만 발언합니다. 계정별 말투와 연속 발언 방지는 그대로 유지됩니다.</p>
@@ -54,7 +55,7 @@ export default function ConversationSettingsPanel({chatId,settings,onSaved}:Prop
     <p className="nxTip">현재 기준: 정보 가치 점수 {sensitivityMinScore(draft.sensitivityLevel)}점 이상인 발언 후보만 검토합니다. 실제로 보탤 내용이 없거나 안전 규칙에 위배되면 민감도를 높여도 침묵합니다.</p>
    </div>
    <div><strong>2. 한 대화에 참여할 인원</strong>
-    <p className="nxTip">최소 인원은 참여 목표이며, 적절한 답변이 없으면 실제 발언은 0명일 수 있습니다. 최대 인원은 엄격하게 제한합니다.</p>
+    <p className="nxTip">최소 인원은 강제하지 않습니다. 최대 반응 인원은 한 세션의 최대 AI 발언 횟수이며, 1→2→1 티키타카를 허용하려면 최대 3 이상으로 설정하세요. 실제 계정은 두 개 이상 연결되어야 합니다.</p>
     <div style={rowStyle}>{field("최소 반응 인원","minReplies",0,8,"명")}{field("최대 반응 인원","maxReplies",1,8,"명")}</div>
    </div>
    <div><strong>3. 답변 텀 설정</strong>
@@ -84,6 +85,7 @@ export default function ConversationSettingsPanel({chatId,settings,onSaved}:Prop
    <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
     <button type="button" className="nxPrimary" disabled={saving} onClick={()=>void save()}><Save size={16}/>{saving?"저장 중":"이 그룹 설정 저장"}</button>
     <button type="button" disabled={saving} onClick={()=>{setDraft({...defaults});setNotice("추천값을 불러왔습니다. 적용하려면 저장하세요.");}}><RotateCcw size={16}/> 추천값 복원</button>
+    <button type="button" disabled={saving} onClick={()=>{setDraft(old=>({...old,maxReplies:Math.max(3,old.maxReplies),allowFollowups:true,sensitivityLevel:Math.min(3,old.sensitivityLevel)}));setNotice("티키타카 추천 설정을 불러왔습니다. 이 그룹 설정 저장을 눌러 적용하세요.");}}>티키타카 추천 설정</button>
    </div>
    {notice&&<p className="nxEditorMessage" role="status">{notice}</p>}
   </div>}
