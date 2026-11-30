@@ -19,7 +19,7 @@ export type FlowPlan={
  previousAiTurn:boolean;shouldAvoidArtificialContinuation:boolean;
 };
 const headline=/((?:삼성전자|SK하이닉스|현대모비스|반도체|금리|환율|코스피|코스닥|AI|원유|유가|대출|배당|매도|매수|손절|익절|수급|거래량))/gi;
-const closePattern=/(마무리|정리하겠습니다|이상입니다|수고하셨습니다|내일 뵙|다음 시간|장 마감|좋은 주말)/;
+const closePattern=/(?:^|[.!?。]\s*)(?:오늘(?:의\s*(?:분석|교육|방송|대화))?은?\s*(?:여기서\s*)?(?:마무리|끝내)|이상으로\s*(?:마치|종료)|모두\s*수고하셨습니다|다음\s*(?:시간|주|거래일)에\s*뵙겠습니다|좋은\s*주말\s*보내세요)/;
 const questionPattern=/[?？]|(?:어떻게|무엇|어느 쪽|궁금|알려주|보시나요|될까요)/;
 function terms(t:string){return [...new Set((t.match(headline)||[]).map(x=>x.toLowerCase()))];}
 export function planConversationFlow(args:{
@@ -28,25 +28,24 @@ export function planConversationFlow(args:{
  followUp:boolean;
 }):FlowPlan{
  const history=args.history.filter(x=>x&&typeof x.text==="string"&&x.text.trim()).slice(-12);
- const last=history.at(-1);
+
  const tail=history.slice(-4);
  const rootTerms=terms(args.root);
  const overlap=tail.some(x=>terms(x.text).some(t=>rootTerms.includes(t)));
  const samePresenterSequence=tail.length>=2&&tail.every(x=>x.speaker===tail[0].speaker);
- const humanQuestion=questionPattern.test(args.root)||tail.some(x=>questionPattern.test(x.text));
+ const humanQuestion=questionPattern.test(args.root);
  const previousAiTurn=!!args.lastAiTurn?.text?.trim();
- const closing=closePattern.test(args.root);
+ const closing=closePattern.test(args.root.trim().slice(-180));
  const phase:FlowPhase=closing?"CLOSE":args.followUp&&previousAiTurn?"DEVELOP":overlap?"REVISIT":
   rootTerms.length&&tail.length?"SHIFT":"OPEN";
- const target:FlowTarget=closing?"LISTEN":args.followUp&&previousAiTurn?"LATEST_PARTICIPANT":
-  samePresenterSequence&&!humanQuestion?"ROOT_MESSAGE":"ROOT_MESSAGE";
+ const target:FlowTarget=closing?"LISTEN":args.followUp&&previousAiTurn?"LATEST_PARTICIPANT":"ROOT_MESSAGE";
  const responseGoal=phase==="CLOSE"?"대화를 더 이어야 할 이유가 없다면 종료":
   target==="LATEST_PARTICIPANT"?"이전 참여자의 한 가지 구체적 의견을 받아 호응·질문·관점 차이 중 적절한 것을 판단":
   phase==="REVISIT"?"같은 종목/이슈의 새 변화가 실제로 있는지 확인하고 기존 견해를 재진술하지 않음":
   phase==="SHIFT"?"화제가 달라졌으므로 과거 이야기로 끌고 가지 않고 최신 발언에 반응":
   "원문을 듣는 참여자 관점에서 짧게 반응할지 판단";
  return {phase,target,responseGoal,samePresenterSequence,hasHumanQuestion:humanQuestion,
-  previousAiTurn,shouldAvoidArtificialContinuation:closing||samePresenterSequence&&!humanQuestion};
+  previousAiTurn,shouldAvoidArtificialContinuation:closing||samePresenterSequence&&!humanQuestion&&!args.followUp};
 }
 export function flowInstructions(plan:FlowPlan):string{
  return [
