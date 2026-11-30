@@ -24,14 +24,14 @@ export function assembleDialogueDirective(
   allowedRelations:[],reason:"분명한 종료 신호가 있습니다. 새로운 질문이 없다면 대화를 억지로 연장하지 않습니다."};
  if(analysis.kind==="risk")return {...base,priority:"HUMAN_FIRST",replyStyle:"CAUTIOUS_RISK",
   allowedRelations:["SOURCE_REPLY"] as const,reason:"위험한 금융 발언에는 근거 없는 동조와 성과 암시를 금지합니다."};
+ if(isFollowup&&settings.allowFollowups)return {...base,priority:"TOPIC_FOLLOWUP",replyStyle:"LISTENER_SHORT",
+  allowedRelations:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"] as const,
+  reason:"앞선 참여자가 실제로 한 말에서 이어갈 구체적 연결점을 찾습니다. 뉴스/분석을 새로 제공하지 않아도 자연스러운 호응이나 되묻기는 가치가 있습니다. 근거 없는 맞장구는 제외합니다."};
  if(analysis.hasUnansweredQuestion)return {...base,priority:"QUESTION_FIRST",replyStyle:"FACTUAL_ANSWER",
   allowedRelations:["SOURCE_REPLY","PEER_QUESTION"] as const,
   reason:"미해결 질문부터 살펴보고, 이미 답했다면 재답변하지 않습니다."};
  if(analysis.memberConversationActive&&!isFollowup)return {...base,priority:"HUMAN_FIRST",replyStyle:"LISTENER_SHORT",
   allowedRelations:["SOURCE_REPLY"] as const,reason:"실제 회원 간 진행 중인 대화의 주도권을 존중합니다."};
- if(isFollowup&&settings.allowFollowups)return {...base,priority:"TOPIC_FOLLOWUP",replyStyle:"LISTENER_SHORT",
-  allowedRelations:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"] as const,
-  reason:"직전 계정의 구체적인 발언을 우선 읽고, 원문에 답할지 상대에게 자연스럽게 호응할지 선택합니다."};
  return {...base,priority:"HUMAN_FIRST",replyStyle:"LISTENER_SHORT",
   allowedRelations:["SOURCE_REPLY"] as const,reason:"발제를 들은 참여자 관점에서 짧고 실제 맥락에 맞는 반응만 고려합니다."};
 }
