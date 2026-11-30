@@ -472,9 +472,6 @@ check("operator can diagnose follow-up disabled or one-turn max and set bounded 
  assert.ok(bridge.includes("conversationSettings:normalizeConversationSettings(last.conversation_settings)"));
 });
 
-const chatPresentationSrc=fs.readFileSync(path.join(__dirname,"..","lib","chat-presentation.ts"),"utf8");
-const chatPresentationJs=ts.transpileModule(chatPresentationSrc,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
-const chatPresentation={};vm.runInNewContext(chatPresentationJs,{exports:chatPresentation,module:{exports:chatPresentation}});
 check("natural Telegram member chat strips only artificial terminal periods",()=>{
  assert.equal(chatPresentation.normalizeChatReply("오늘 하루 고생 많으셨어요.","member"),"오늘 하루 고생 많으셨어요");
  assert.equal(chatPresentation.normalizeChatReply("그 부분은 아직 모르겠어요. 좀 더 볼게요.","member"),"그 부분은 아직 모르겠어요. 좀 더 볼게요");
