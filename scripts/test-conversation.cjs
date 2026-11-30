@@ -253,3 +253,19 @@ check("nine-export context controls live AI prompt while preserving existing per
  assert.ok(nineExport.buildTelegramDialogueInstructions(cfg).includes("7,582")===false);
  assert.ok(nineExport.buildTelegramDialogueInstructions(cfg).includes("6,419"));
 });
+
+const receiverSource=fs.readFileSync(path.join(__dirname,"..","lib","receiver-voice.ts"),"utf8");
+const receiverCompiled=ts.transpileModule(receiverSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+const receiver={};vm.runInNewContext(receiverCompiled,{exports:receiver,module:{exports:receiver}});
+check("nonexpert member must not preach like a professional analyst",()=>{
+ const bad="삼성전자와 SK하이닉스의 주가 흐름은 각각의 실적뿐 아니라 외부 시장 요인에도 영향을 받습니다. 따라서 업황이 개선되더라도 개별 기업의 실적 발표 후 주가 반응이 다를 수 있다는 점을 유념해야 할 것 같습니다.";
+ assert.equal(receiver.isPresenterVoiceForMember(bad),true);
+ assert.equal(receiver.isPresenterVoiceForMember("삼전도 실적이 중요하겠네요"),false);
+ assert.equal(receiver.isPresenterVoiceForMember("생각보다 차이가 크군요 ㅎㅎ"),false);
+ assert.equal(receiver.isPresenterVoiceForMember("수급도 같이 봐야겠어요"),false);
+ const director=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(director.includes("RECEIVER_VOICE_RULES"));
+ assert.ok(director.includes("const polishedTurns=await Promise.all("));
+ assert.ok(director.includes("isPresenterVoiceForMember(message)"));
+ assert.ok(director.includes('role:"system"'));
+});
