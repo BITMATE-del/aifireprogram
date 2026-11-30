@@ -157,3 +157,19 @@ check("sensitivity is wired through settings UI and live AI director",()=>{
  assert.ok(director.includes('reason:"SENSITIVITY_FILTER"'));
  assert.ok(director.includes("SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]"));
 });
+
+check("director can borrow another authorized account's key without crossing group",()=>{
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(discussion.includes("credentialCandidates"));
+ assert.ok(discussion.includes("authorizedAccounts.includes(id)"));
+ assert.ok(discussion.includes("for(const account of credentialCandidates)"));
+ assert.ok(discussion.includes("checkAiBudget(account)"));
+});
+check("operator group screen diagnoses key, persona and active account availability",()=>{
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","auto-conversation","route.ts"),"utf8");
+ const screen=fs.readFileSync(path.join(__dirname,"..","app","group-live-inbox.tsx"),"utf8");
+ assert.ok(api.includes("no_api_key"));
+ assert.ok(api.includes("withPersona"));
+ assert.ok(api.includes("unprocessedMessages"));
+ assert.ok(screen.includes("자동 반응 연결 진단"));
+});
