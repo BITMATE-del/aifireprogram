@@ -12,7 +12,7 @@ export function eligibleConversationCandidates<T extends Candidate>(
   // In a thread, different members can naturally answer one another within
   // 12-45 seconds. Keep a short cross-thread rest but avoid applying a
   // 3-minute new-topic cooldown to a direct follow-up.
-  const cooldown=step>1?(p.frequency==="quiet"?120000:30000):participationCooldownMs(p.frequency);
+  const cooldown=step>1?(p.frequency==="quiet"?90000:p.frequency==="active"?10000:15000):participationCooldownMs(p.frequency);
   return nowMs-previous>=cooldown;
  });
 }
@@ -35,5 +35,5 @@ export function maySendAiTurn(enabled:boolean,hasNewHumanMessage:boolean,session
  return enabled&&!hasNewHumanMessage&&sessionStatus==="waiting"&&isLastSessionTurn;
 }
 export function nextTurnAllowed(turnCount:number,lastDelivered:boolean,onlineSpeakers:number,maxReplies=3):boolean{
- return turnCount>=1&&turnCount<maxReplies&&turnCount<onlineSpeakers&&lastDelivered&&onlineSpeakers>=2;
+ return turnCount>=1&&turnCount<maxReplies&&lastDelivered&&onlineSpeakers>=2;
 }
