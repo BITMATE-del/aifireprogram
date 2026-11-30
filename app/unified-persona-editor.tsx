@@ -1,48 +1,43 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useState} from "react";
 import {BookOpen,Save} from "lucide-react";
-import {createMasterPrompt,MASTER_PROMPT_LIMIT,parseMasterPrompt} from "../lib/master-persona";
-
-type Account={id:string;name:string};
-export default function UnifiedPersonaEditor({accounts,value,onSave}:{accounts:Account[];value:string;onSave:(prompt:string)=>void}){
- const [draft,setDraft]=useState(value||"");
+import {MASTER_PROMPT_LIMIT,parseMasterPrompt} from "../lib/master-persona";
+const starter=[
+ "# 마스터 대화 디렉터 운영 규칙",
+ "실제 회원의 대화를 최우선으로 하고, 추가 정보가 필요할 때에만 AI 계정 하나가 발언합니다.",
+ "발언할 충분한 이유가 없다면 SILENT를 선택합니다.",
+ "계정별 성격·말투·관심사는 각 계정의 개별 프롬프트를 따릅니다. 마스터에 개별 인물 설정을 작성하지 않습니다.",
+ "동일 텔레그램 계정의 연속 발언을 금지하고 AI 간 후속 대화는 필요한 경우에만 최대 3턴으로 제한합니다.",
+ "새로운 실제 회원 발언이 도착하면 예약된 AI 간 대화를 취소하고 문맥을 다시 판단합니다.",
+ "한국어 존댓말을 사용하고, 불필요한 맞장구·반복·상투적인 감사 표현을 줄입니다.",
+ "확인되지 않은 시세·거래 경험·수익률을 만들지 않습니다. 투자 수익을 보장하지 않습니다.",
+ "AI 참여 계정은 AI로 식별 가능해야 합니다."
+].join("\n");
+export default function UnifiedPersonaEditor({value,onSave}:{value:string;onSave:(prompt:string)=>void}){
+ const [draft,setDraft]=useState("");
  const [notice,setNotice]=useState("");
- useEffect(()=>{setDraft(value||"");setNotice("")},[value]);
- const parsed=useMemo(()=>draft?parseMasterPrompt(draft):null,[draft]);
- const bound=new Set(parsed?.profiles.map(x=>x.accountId)||[]);
- const missing=accounts.filter(a=>!bound.has(a.id));
- const unknown=(parsed?.profiles||[]).filter(p=>!accounts.some(a=>a.id===p.accountId));
- function save(){
+ useEffect(()=>{
+  // Existing combined prompts are displayed as master-only rules, never erased from server until saved.
+  const parsed=value.includes("[계정:")?parseMasterPrompt(value):null;
+  setDraft(parsed&&parsed.profiles.length?parsed.rules:value);
+  setNotice(parsed&&parsed.profiles.length?"기존 통합 프롬프트의 공통 규칙만 표시합니다. 개별 설정은 별도 계정 화면에서 관리하세요.":"");
+ },[value]);
+ function commit(){
   const input=draft.trim();
-  if(!input){setNotice("먼저 통합 대화 프롬프트를 작성하세요.");return;}
-  const data=parseMasterPrompt(input);
-  if(data.errors.length){setNotice(data.errors[0]);return;}
-  const absent=accounts.filter(a=>!data.profiles.some(p=>p.accountId===a.id));
-  if(absent.length){setNotice("프롬프트에 빠진 계정: "+absent.slice(0,4).map(a=>a.name).join(", "));return;}
+  if(!input){setNotice("마스터 운영 규칙을 먼저 입력하세요.");return;}
+  if(/^\[계정:\s*/m.test(input)){setNotice("마스터에는 계정별 설정을 넣지 마세요. 개별 프롬프트에서 작성하세요.");return;}
   onSave(input);
-  setNotice("통합 대화 프롬프트를 반영했습니다. 서버 자동 저장 후 실제 디렉터에서 사용됩니다.");
- }
- function starter(){
-  setDraft(createMasterPrompt(accounts));
-  setNotice("현재 계정 ID를 연결한 초안을 생성했습니다. 인물 설명을 수정한 뒤 저장하세요.");
+  setNotice("마스터 규칙을 저장했습니다. 개별 페르소나 설정은 변경되지 않습니다.");
  }
  return <div className="nxUnifiedPromptEditor">
-  <div className="nxEditorTop"><span className="nxAvatar"><BookOpen size={20}/></span><div><strong>통합 대화 프롬프트</strong><small>공통 규칙과 모든 계정의 페르소나를 한 곳에서 작성합니다.</small></div></div>
-  <div className="nxUnifiedPromptMeta">
-   <span>등록 계정 {accounts.length}개</span>
-   <span>프롬프트에 연결된 계정 {accounts.length-missing.length}개</span>
-   <button type="button" onClick={starter}>6인 예시로 작성</button>
-  </div>
-  <label className="nxPersonaPromptLabel">통합 프롬프트
-   <textarea className="nxPersonaPrompt nxUnifiedPromptTextarea" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={MASTER_PROMPT_LIMIT} rows={26}
-     placeholder={"그룹 전체 대화 규칙을 적으세요.\n\n[계정: 실제계정ID]\n이름: 윤미정\n성격과 대화 습관: ...\n\n[계정: 다음계정ID]\n이름: 김태훈\n성격과 대화 습관: ..."}/>
+  <div className="nxEditorTop"><span className="nxAvatar"><BookOpen size={20}/></span><div><strong>마스터 프롬프트</strong><small>전체 그룹의 발언 판단·대화 제어 규칙만 관리합니다. 개별 성격은 별도입니다.</small></div></div>
+  <div className="nxUnifiedPromptMeta"><span>중앙 대화 디렉터 운영 규칙</span><button type="button" onClick={()=>{setDraft(starter);setNotice("마스터 운영 규칙 초안을 불러왔습니다. 저장 버튼으로 반영하세요.");}}>운영 규칙 예시 불러오기</button></div>
+  <label className="nxPersonaPromptLabel">마스터 프롬프트
+   <textarea className="nxPersonaPrompt nxUnifiedPromptTextarea" value={draft} onChange={e=>setDraft(e.target.value)} rows={22} maxLength={MASTER_PROMPT_LIMIT} placeholder="AI 발언 여부, 순서, 중복 방지, 인간 대화 우선 등 공통 운영 규칙만 작성하세요."/>
    <small className="nxPersonaPromptCount">{draft.length.toLocaleString("ko-KR")} / {MASTER_PROMPT_LIMIT.toLocaleString("ko-KR")}자</small>
   </label>
-  {missing.length>0&&<p className="nxUnifiedPromptWarning">아직 연결 설명이 없는 계정: {missing.slice(0,8).map(a=>a.name).join(", ")}{missing.length>8?" 외 "+(missing.length-8)+"개":""}</p>}
-  {unknown.length>0&&<p className="nxUnifiedPromptWarning">현재 등록되지 않은 계정 ID: {unknown.slice(0,4).map(a=>a.accountId).join(", ")}</p>}
-  {parsed?.errors.length? <p className="nxUnifiedPromptWarning">{parsed.errors[0]}</p>:null}
-  <div className="nxEditorActions"><button className="nxPrimary" type="button" onClick={save} disabled={!accounts.length||!draft.trim()||!!parsed?.errors.length||missing.length>0}><Save size={16}/> 통합 프롬프트 저장</button></div>
+  <div className="nxEditorActions"><button type="button" className="nxPrimary" onClick={commit} disabled={!draft.trim()}><Save size={16}/> 마스터 프롬프트 저장</button></div>
   {notice&&<p className="nxEditorMessage" role="status">{notice}</p>}
-  <p className="nxTip">[계정: ...] 줄은 실제 등록된 계정 ID와 정확히 같아야 합니다. 그룹 배정과 기존 계정의 관망 여부는 유지됩니다. 발언 선택은 중앙 디렉터가 판단하며 AI 계정임을 알 수 있도록 운영합니다.</p>
+  <p className="nxTip">마스터 = 발언 판단·대화 정책, 개별 프롬프트 = 계정의 성격·말투·관심사. 두 설정은 독립적으로 저장하며 AI 엔진에서 함께 적용합니다.</p>
  </div>;
 }
