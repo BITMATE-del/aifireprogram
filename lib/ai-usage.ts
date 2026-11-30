@@ -35,7 +35,7 @@ const modelRates:Record<string,{input:number;cached:number;output:number}>={
  "gpt-4o-2024-08-06":{input:2.50,cached:1.25,output:10.00}
 };
 export function estimateCost(model:string,prompt:number,completion:number,cached:number):number|null{
- const rates=modelRates[model]||modelRates[model.replace(/-\\d{4}-\\d{2}-\\d{2}$/,'')];
+ const rates=modelRates[model]||modelRates[model.replace(/-\d{4}-\d{2}-\d{2}$/,'')];
  if(!rates)return null;
  const fresh=Math.max(0,prompt-Math.max(0,cached));
  return Number(((fresh*rates.input+Math.max(0,cached)*rates.cached+completion*rates.output)/1_000_000).toFixed(9));
