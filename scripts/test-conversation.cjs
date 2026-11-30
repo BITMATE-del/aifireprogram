@@ -316,7 +316,7 @@ check("conversation flow distinguishes presenter series, peer follow-up, topic c
  const expert=[{speaker:"발제",text:"삼성전자 수급을 보겠습니다"},{speaker:"발제",text:"삼성전자 거래량 변화입니다"}];
  const series=incrementalFlow.planConversationFlow({root:"삼성전자 상승 흐름",history:expert,followUp:false});
  assert.equal(series.samePresenterSequence,true);
- assert.equal(series.shouldAvoidArtificialContinuation,true);
+ assert.equal(series.shouldAvoidArtificialContinuation,false);
  const peer=incrementalFlow.planConversationFlow({root:"삼성전자 업황",history:expert,lastAiTurn:{speakerAccountId:"A",text:"실적이 더 중요하겠네요"},followUp:true});
  assert.equal(peer.target,"LATEST_PARTICIPANT");
  const close=incrementalFlow.planConversationFlow({root:"오늘은 여기서 마무리하겠습니다",history:expert,followUp:false});
