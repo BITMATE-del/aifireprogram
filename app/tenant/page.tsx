@@ -38,7 +38,7 @@ export default function TenantPage(){
  useEffect(()=>{
   if(!data)return;
   // Account-bound persona IDs use the private namespace, never visible to other tenants.
-  const p=data.state.people.find(x=>x.id.endsWith("_"+selected));
+  const p=data.state.people.find(x=>x.id==="persona:"+selected);
   setPersona({name:p?.name||accounts.find(x=>x.id===selected)?.name||"",role:p?.role||"일반 참여",
    style:p?.style||"",interests:p?.interests||"",frequency:p?.frequency||"balanced",prompt:p?.prompt||""});
  },[selected,data?.version]);
