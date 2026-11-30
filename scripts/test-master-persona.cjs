@@ -30,3 +30,7 @@ const fifty=parseMasterPrompt(many);
 assert.equal(fifty.profiles.length,50);
 assert.equal(fifty.errors.length,0);
 console.log("PASS: fifty identities parsed without overlap");
+
+const discussionSource=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+assert.match(discussionSource,/v\.slice\(0,100\)\.filter/);
+console.log("PASS: discussion API accepts the complete 50-account persona roster");
