@@ -24,11 +24,13 @@ export async function POST(req:NextRequest){
  let form:FormData;
  try{form=await req.formData()}catch{return out({error:"입력 데이터를 읽지 못했습니다."},400)}
  const accountId=form.get("accountId"),type=form.get("type");
- if(!safeAccount(accountId)||!["join_group","change_name","change_photo"].includes(String(type)))return out({error:"계정 또는 작업 유형 오류"},400);
+ if(!safeAccount(accountId)||!["join_group","change_name","change_photo","refresh_groups"].includes(String(type)))return out({error:"계정 또는 작업 유형 오류"},400);
  const cred=await credentialsStatus(accountId);
  if(!cred.telegramSession)return out({error:"먼저 이 계정에 로그인 세션을 등록하세요."},409);
  let data:Record<string,string>;
- if(type==="join_group"){
+ if(type==="refresh_groups"){
+  data={};
+ }else if(type==="join_group"){
   const invite=String(form.get("invite")||"").trim();
   const accepted=/^(?:https:\/\/)?(?:t\.me|telegram\.me)\/(?:\+[A-Za-z0-9_-]{6,120}|joinchat\/[A-Za-z0-9_-]{6,120}|[A-Za-z][A-Za-z0-9_]{3,31})(?:\/)?$/i;
   if(!accepted.test(invite))return out({error:"공식 Telegram 초대 링크 또는 공개 그룹 주소를 입력하세요."},400);
