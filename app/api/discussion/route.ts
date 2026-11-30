@@ -5,6 +5,7 @@ import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
 import {effectiveMasterPrompt} from "../../../lib/master-detailed";
+import {shouldReconsiderSilent} from "../../../lib/director-response-policy";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -186,6 +187,47 @@ export async function POST(req:NextRequest){
 
   let parsed:{decision?:unknown;relevanceScore?:unknown;reason?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
   try{parsed=JSON.parse(result?.choices?.[0]?.message?.content||"{}")}catch{return NextResponse.json({error:"AI 응답 형식을 해석할 수 없습니다."},{status:502});}
+  // The initial model regularly returns DIRECTOR_SILENT to substantive expert
+  // briefings despite sensitivity 1-3. Perform one targeted SECOND evaluation,
+  // never an automatic message, and retain the same safety and dedup filters.
+  if(shouldReconsiderSilent({director:directorMode,followUp,
+    sensitivityLevel:runtimeSettings.sensitivityLevel,message:human||topic,
+    firstDecision:parsed.decision,firstTurns:Array.isArray(parsed.turns)?parsed.turns.length:0})){
+   try{
+    const second=await fetch("https://api.openai.com/v1/chat/completions",{
+     method:"POST",
+     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+     body:JSON.stringify({
+      model:process.env.OPENAI_MODEL||"gpt-4o-mini",
+      response_format:{type:"json_object"},
+      temperature:0.55,max_tokens:450,
+      messages:[{role:"system",content:description+"\\n[적극 반응 모드 재검토] 앞선 판단이 silent였습니다. 구체적인 시장 브리핑에서는 새 데이터나 허위 투자 경험을 만들지 않고도 다른 판단 기준이나 위험 요인을 짧게 덧붙일 수 있는지 다시 확인하세요. 말할 가치가 있는 경우에만 제공된 P번호 중 하나를 골라 한두 문장으로 답하세요. 중복, 수익 보장, 가짜 사실, 의미 없는 공감은 금지합니다. 이미 사람의 대화가 충분하거나 새로운 관점이 없으면 여전히 silent를 선택하세요. JSON decision,relevanceScore,reason,turns 한 개만 반환합니다."},
+       {role:"user",content:JSON.stringify({
+        topic,humanMessage:human,personas:roster,history,
+        groupMemory:str(input?.groupMemory,600),accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
+        followUp:false,marketData:"실시간 시세 미연동",
+        request:"새로운 사실을 발명하지 않으면서 제공된 브리핑에 구체적인 보완 의견이 있는가? 있다면 적합한 AI 계정 하나의 의견을 선택하세요."
+       })}]
+     }),signal:AbortSignal.timeout(18000),cache:"no-store"
+    });
+    if(second.ok){
+     const secondResult=await second.json();
+     const next=JSON.parse(secondResult?.choices?.[0]?.message?.content||"{}");
+     if(next&&next.decision==="reply"&&Array.isArray(next.turns)&&next.turns.length){
+      parsed=next;
+      console.info("AI director reconsideration produced a candidate",{groupId,level:runtimeSettings.sensitivityLevel});
+     }else console.info("AI director reconsideration remained silent",{groupId});
+     const use=secondResult?.usage;
+     if(use&&Number.isFinite(use.prompt_tokens)&&Number.isFinite(use.completion_tokens)){
+      await recordUsage({accountId:billedAccountId||"__server_default__",groupId,
+       model:String(secondResult?.model||process.env.OPENAI_MODEL||"gpt-4o-mini"),
+       requestId:typeof secondResult?.id==="string"?secondResult.id:null,
+       prompt:Math.max(0,Math.trunc(use.prompt_tokens)),completion:Math.max(0,Math.trunc(use.completion_tokens)),
+       cached:Math.max(0,Math.trunc(use.prompt_tokens_details?.cached_tokens||0))}).catch(()=>{});
+     }
+    }else console.warn("AI director reconsideration API returned non-200",{groupId,status:second.status});
+   }catch(error){console.warn("AI director reconsideration failed",{groupId,error:error instanceof Error?error.name:"unknown"});}
+  }
   const normalize=(v:string)=>v.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const seen=new Set(history.slice(-20).map(x=>normalize(x.text)));
   // Filter highly similar boilerplate, not just identical wording.
