@@ -1,5 +1,6 @@
 "use client";
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useState} from "react";
+import type {CSSProperties} from "react";
 import {Activity,KeyRound,Users,MessageCircle,RefreshCw,LogOut,ShieldCheck,Plus} from "lucide-react";
 import TelegramPhoneLogin from "../telegram-phone-login";
 import "../workspace.css";
@@ -9,9 +10,9 @@ type Group={id:string;name:string};
 type State={accounts:Account[];groups:Group[];people:Persona[];assignments:{accountId:string;groupId:string;personaId:string;mode:string}[];conversationPrompt:string};
 type Credential={accountId:string;status:{telegramApiId:boolean;telegramApiHash:boolean;telegramSession:boolean;openaiApiKey:boolean}};
 type Discovery={accountId:string;chatId:string;title:string};
-type GroupStatus={id:string;status:{enabled:boolean;settings:{maxReplies:number;minReplies:number;sensitivityLevel:number;allowFollowups:boolean;timingMode:string;autoMinSeconds:number;autoMaxSeconds:number;fixedDelaySeconds:number;observeSeconds:number;expirySeconds:number;groupCooldownSeconds:number}}};
+type GroupStatus={id:string;status:{enabled:boolean;disclosureConfirmed:boolean;settings:{maxReplies:number;minReplies:number;sensitivityLevel:number;allowFollowups:boolean;timingMode:string;autoMinSeconds:number;autoMaxSeconds:number;fixedDelaySeconds:number;observeSeconds:number;expirySeconds:number;groupCooldownSeconds:number}}};
 type TenantData={license:{label:string;expiresAt:string;maxAccounts:number};state:State;version:number;discovered:Discovery[];credentials:Credential[];groupStatuses:GroupStatus[]};
-const panel:React.CSSProperties={background:"white",border:"1px solid #dce5e1",borderRadius:15,padding:20,marginTop:16};
+const panel:CSSProperties={background:"white",border:"1px solid #dce5e1",borderRadius:15,padding:20,marginTop:16};
 const field:React.CSSProperties={display:"block",width:"100%",boxSizing:"border-box",marginTop:6,padding:11,border:"1px solid #cbd9d3",borderRadius:8,font:"inherit"};
 const button:React.CSSProperties={padding:"10px 15px",borderRadius:9,cursor:"pointer",background:"white",border:"1px solid #bcd2c7",fontWeight:600};
 export default function TenantPage(){
@@ -22,6 +23,7 @@ export default function TenantPage(){
  const [secret,setSecret]=useState(""),[secretField,setSecretField]=useState<"telegramApiId"|"telegramApiHash"|"openaiApiKey">("telegramApiId");
  const [persona,setPersona]=useState({name:"",role:"일반 참여",style:"",interests:"",frequency:"balanced",prompt:""});
  const [master,setMaster]=useState("");
+ const [disclosure,setDisclosure]=useState(false);
  async function refresh(){
   const r=await fetch("/api/tenant-engine",{cache:"no-store"});const j=await r.json();
   if(!r.ok)throw Error(j.error||"조회 실패");
@@ -33,8 +35,6 @@ export default function TenantPage(){
  useEffect(()=>{if(data)setMaster(data.state.conversationPrompt||"")},[data?.version]);
  const accounts=data?.state.accounts||[];
  const groups=data?.state.groups||[];
- const currentPersona=useMemo(()=>data?.state.people.find(p=>p.id==="persona:lic_"+(data?.state.assignments[0]?.accountId?.match(/^lic_([a-f0-9]{32})_/)?.[1]||"")+"_"+selected)
-  ||data?.state.people.find(p=>p.id.endsWith("_"+selected)),[data,selected]);
  useEffect(()=>{
   if(!data)return;
   // Account-bound persona IDs use the private namespace, never visible to other tenants.
@@ -132,8 +132,13 @@ export default function TenantPage(){
       {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
      {groupStatus&&<div style={{marginTop:16}}>
       <p><b>작동 상태:</b> {groupStatus.enabled?"작동 중":"정지"} · <b>최대 발언:</b> {groupStatus.settings.maxReplies}회 · <b>예민도:</b> {groupStatus.settings.sensitivityLevel}/10</p>
-      <button style={{...button,background:groupStatus.enabled?"#f5f5f5":"#145c43",color:groupStatus.enabled?"#333":"white"}} disabled={busy}
-       onClick={()=>void act({action:"start",chatId:groupId,enabled:!groupStatus.enabled})}>{groupStatus.enabled?"작동 정지":"작동 시작"}</button>
+      {!groupStatus.enabled&&!groupStatus.disclosureConfirmed&&<label style={{display:"flex",alignItems:"flex-start",gap:9,marginBottom:12,fontSize:13}}>
+       <input type="checkbox" checked={disclosure} onChange={e=>setDisclosure(e.target.checked)}/>
+       AI 참여 계정임을 그룹 공지·계정 프로필에서 이용자가 알 수 있도록 안내했습니다.
+      </label>}
+      <button style={{...button,background:groupStatus.enabled?"#f5f5f5":"#145c43",color:groupStatus.enabled?"#333":"white"}}
+       disabled={busy||(!groupStatus.enabled&&!groupStatus.disclosureConfirmed&&!disclosure)}
+       onClick={()=>void act({action:"start",chatId:groupId,enabled:!groupStatus.enabled,disclosureConfirmed:groupStatus.disclosureConfirmed||disclosure})}>{groupStatus.enabled?"작동 정지":"작동 시작"}</button>
       <button style={{...button,marginLeft:10}} disabled={busy}
        onClick={()=>void act({action:"settings",chatId:groupId,settings:{...groupStatus.settings,maxReplies:3,allowFollowups:true,sensitivityLevel:3}})}>티키타카 추천 설정 (최대 3회)</button>
      </div>}
