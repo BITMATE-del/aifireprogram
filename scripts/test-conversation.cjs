@@ -418,3 +418,32 @@ check("live auto coordinator preserves per-account individual prompt above legac
  assert.ok(bridge.includes("[기존 마스터 계정 참고 설명]"));
  assert.ok(bridge.includes("name:p?.name||profile?.name||fallback.name"));
 });
+
+const peerPolicySource=fs.readFileSync(path.join(__dirname,"..","lib","peer-continuation-policy.ts"),"utf8");
+const peerPolicyJs=ts.transpileModule(peerPolicySource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const peerPolicy={};vm.runInNewContext(peerPolicyJs,{exports:peerPolicy,module:{exports:peerPolicy}});
+check("sensitive follow-ups are valued as conversation, not required to add market facts",()=>{
+ assert.ok(peerPolicy.peerSensitivityThreshold(1,15)<15);
+ assert.ok(peerPolicy.peerSensitivityThreshold(2,23)<23);
+ assert.equal(peerPolicy.peerSensitivityThreshold(5,47),47);
+ const originalQuestion=nineExport.analyzeDialogue("삼성전자도 같이 볼까요?",[],false);
+ const follow=incrementalFlow.planConversationFlow({root:"삼성전자도 같이 볼까요?",history:[],lastAiTurn:{speakerAccountId:"A",text:"실적부터 봐야 할 것 같은데요"},followUp:true});
+ const directive=v3.assembleDialogueDirective(originalQuestion,follow,{...DEFAULT_CONVERSATION_SETTINGS,allowFollowups:true},true);
+ assert.equal(directive.priority,"TOPIC_FOLLOWUP");
+ assert.ok(directive.allowedRelations.includes("PEER_ACK"));
+});
+check("one bounded second pass allowed for active peer conversation but not for forced chatter",()=>{
+ const req={followUp:true,allowFollowups:true,conversationStep:2,maxReplies:3,
+  sensitivityLevel:2,lastAiText:"실적이 생각보다 중요하겠네요",decision:"silent",turnCount:0};
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence(req),true);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,conversationStep:4}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,maxReplies:1}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,sensitivityLevel:5}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,followUp:false}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,lastAiText:"네"}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,decision:"reply",turnCount:1}),false);
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(discussion.includes("shouldReconsiderPeerSilence("));
+ assert.ok(discussion.includes("effectiveThreshold"));
+ assert.ok(discussion.includes("PEER_DIALOGUE_RULES"));
+});
