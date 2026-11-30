@@ -3,6 +3,7 @@ import {effectiveAccountSecret} from "../../../lib/credential-vault";
 import {recordUsage} from "../../../lib/ai-usage";
 import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
+import {workspaceKeyForChat} from "../../../lib/tenant-workspace";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
 import {effectiveMasterPrompt} from "../../../lib/master-detailed";
 import {shouldReconsiderSilent} from "../../../lib/director-response-policy";
@@ -42,7 +43,7 @@ export async function POST(req:NextRequest){
     const savedSettings=await db.query("SELECT conversation_settings FROM moment_auto_groups WHERE chat_id=$1",[groupId]).catch(()=>({rows:[]}));
     runtimeSettings=normalizeConversationSettings(savedSettings.rows[0]?.conversation_settings);
     // Source operator instructions from PostgreSQL, never from an unauthenticated request.
-    const savedPrompt=await db.query("SELECT content->>'conversationPrompt' AS prompt FROM moment_workspace_state WHERE id='primary'");
+    const savedPrompt=await db.query("SELECT content->>'conversationPrompt' AS prompt FROM moment_workspace_state WHERE id=$1",[await workspaceKeyForChat(groupId)]);
     const saved=typeof savedPrompt.rows[0]?.prompt==="string"?savedPrompt.rows[0].prompt:"";
     if(saved){
      // Legacy combined prompts are supported; new master prompts contain only common rules.
