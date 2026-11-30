@@ -5,6 +5,7 @@ import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
 import {effectiveMasterPrompt} from "../../../lib/master-detailed";
+import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
 type Turn={speakerId:string;speaker:string;text:string};
@@ -20,6 +21,7 @@ export async function POST(req:NextRequest){
   let history:{speaker:string;text:string}[]=Array.isArray(input?.history)?input.history.slice(-16).map((v:unknown)=>{const x=v as {speaker?:unknown;text?:unknown};return {speaker:str(x?.speaker,60),text:str(x?.text,600)}}):[];
   const directorMode=input?.director===true;
   let communityStyleNotes="";
+  let runtimeSettings=DEFAULT_CONVERSATION_SETTINGS;
   const followUp=directorMode&&input?.followUp===true;
   const conversationStep=Math.min(3,Math.max(1,Number(input?.conversationStep)||1));
   const groupId=str(input?.groupId,120);
@@ -28,6 +30,8 @@ export async function POST(req:NextRequest){
   if(groupId && await isAllowedGroup(groupId)){
    try{
     const db=await bridgeDatabase();
+    const savedSettings=await db.query("SELECT conversation_settings FROM moment_auto_groups WHERE chat_id=$1",[groupId]).catch(()=>({rows:[]}));
+    runtimeSettings=normalizeConversationSettings(savedSettings.rows[0]?.conversation_settings);
     // Source operator instructions from PostgreSQL, never from an unauthenticated request.
     const savedPrompt=await db.query("SELECT content->>'conversationPrompt' AS prompt FROM moment_workspace_state WHERE id='primary'");
     const saved=typeof savedPrompt.rows[0]?.prompt==="string"?savedPrompt.rows[0].prompt:"";
@@ -89,7 +93,8 @@ export async function POST(req:NextRequest){
     "상황에 맞는 한 명만 우선 선택합니다. 서버가 실제 발송 후 별도의 판단 호출을 하므로 한 번에 1개의 발언만 반환하세요.",
     "followUp=true라면 lastAiTurn에 대한 직접 반응이 정말 필요한지 재판단하세요. 기존 사람 질문에 처음부터 반복 대답하지 마세요.",
     "후속 턴은 이전 계정과 다른 계정만 후보로 전달됩니다. 구체적인 새 관점이 없다면 silent로 종료합니다.",
-    "현재 AI끼리 이어지는 발언이 과도해질 경우 조용히 끝냅니다. 한 세션의 최대 발언은 3개입니다.",
+    `현재 세션의 최대 서로 다른 AI 발언 인원은 ${runtimeSettings.maxReplies}명입니다. 유용한 후속이 없다면 그 전에 종료합니다.`,
+    `운영자가 설정한 최소 참여 목표는 ${runtimeSettings.minReplies}명이지만 가치 없는 발언을 채우기 위해 생성하지 마세요.`,
     "응답의 목적은 정보를 보태거나 질문을 명확히 하는 것입니다. 대화를 억지로 지속하거나 질문으로 끝내려 하지 않습니다.",
     "인간의 대화 주도권을 우선합니다. 문장은 어색한 요약·교과서식 안내·상투적 맞장구를 피하고, 각 페르소나 말투와 길이를 구별합니다.",
     "frequency=quiet인 계정은 매우 드물게, active는 관련 주제에 조금 더 적극적으로, balanced는 중간 정도로 참여합니다. 어떤 성격도 반드시 말해야 하는 것은 아닙니다.",
@@ -107,6 +112,8 @@ export async function POST(req:NextRequest){
     MASTER_SYSTEM_RULES,
     "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
     communityStyleNotes,
+    `현재 운영 설정: 세션당 서로 다른 참여 계정 목표 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명. 최소값은 목표일 뿐이며 강제하지 않습니다. 새 근거가 없으면 침묵합니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
+    "서버에서 승인한 실제 발언 횟수와 발언 간격 설정이 마스터 예시의 기본 3턴 수치보다 우선합니다.",
     "당신은 실제 텔레그램 투자 커뮤니티에 참여하는 AI 계정들의 대화 디렉터입니다.",
     "입력된 사람의 발언이 있다면 그 내용을 핵심으로 삼아 일반 참여자들의 후속 반응을 만드세요.",
     "모든 발언을 전문가 분석으로 만들지 마세요. 자연스러운 질문, 짧은 의견, 조심스러운 이견, 추가 확인 요청을 우선하세요.",
