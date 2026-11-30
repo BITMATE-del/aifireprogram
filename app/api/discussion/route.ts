@@ -314,7 +314,7 @@ export async function POST(req:NextRequest){
     const original=str(item.text??item.message??item.content,700);
     const voice=voiceProfileFor(matching);
     const voiceIssue=voiceCollision(original,history.slice(-8).map(x=>x.text),false);
-    const brokenEnding=/<\\s*$/.test(original);
+    const brokenEnding=/<\s*$/.test(original);
     if(!isPresenterVoiceForMember(original)&&!voiceIssue.collision&&!brokenEnding)return t;
 
     // Recast an expert-style answer into a listener's short personal reaction.
@@ -329,7 +329,7 @@ export async function POST(req:NextRequest){
             {role:"system",content:[
               "당신은 전문가의 발제를 듣는 일반 투자 커뮤니티 AI 참여자입니다. 다른 사람을 가르치는 해설자나 전문가가 아닙니다.",
               "제공된 초안의 전문가적인 말투를 제거하고, 실제 들은 내용 중 딱 하나에 대해 자연스러운 한국어 존댓말 한 문장(대체로 10~45자)으로 반응하세요.",
-              "지금 발언할 인물의 voiceGuidance를 따르고, 앞선 다른 계정과 똑같은 문장 종결 표현을 반복하지 마세요. "~+"자연스러운 짧은 존댓말 평서문·감탄문·질문 중 인물에 맞는 하나를 선택합니다.", 
+              "지금 발언할 인물의 voiceGuidance를 따르고, 앞선 다른 계정과 같은 문장 종결 표현을 반복하지 마세요. 자연스러운 짧은 평서문·감탄문·질문 중 인물에 맞는 하나를 선택합니다.", 
               "형식 문자 < 로 끝내지 말고 글을 중간에 끊지 마세요.",
               "개별 계정 성격을 유지하세요. 필요 없이 다른 투자자에게 행동을 지시하거나 기존 브리핑을 요약하지 않습니다.",
               "원문에서 확인할 수 없는 시세·수익·자기 거래·사적인 경험을 만들지 않습니다. AI 표시는 계정 및 그룹에서 유지하고, 평소 답변에 정체성을 반복 설명하지 않습니다.",
@@ -346,7 +346,7 @@ export async function POST(req:NextRequest){
         const body=await correction.json();
         const result=JSON.parse(body?.choices?.[0]?.message?.content||"{}");
         const rewritten=typeof result?.text==="string"?result.text.trim():"";
-        if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision&&!/<\\s*$/.test(rewritten)){
+        if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision&&!/<\s*$/.test(rewritten)){
           return {...item,text:rewritten};
         }
       }
@@ -364,7 +364,7 @@ export async function POST(req:NextRequest){
     if(!message){rejectedEmpty++;return [];}
     if(matching.participationRole==="member"&&isPresenterVoiceForMember(message)){rejectedRole++;return [];}
     if(matching.participationRole==="member"&&voiceCollision(message,history.slice(-8).map(x=>x.text)).collision){rejectedRole++;return [];}
-    if(/<\\s*$/.test(message)){rejectedRole++;return [];}
+    if(/<\s*$/.test(message)){rejectedRole++;return [];}
     if(seen.has(normalize(message))||recentTexts.some(previous=>similarity(previous,message)>0.82)){
      rejectedRepeat++;return [];
     }
