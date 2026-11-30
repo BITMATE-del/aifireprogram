@@ -338,3 +338,42 @@ check("flow stages and reply targets are observable in operator decision records
  assert.ok(bridge.includes("const flowTag="));
  assert.ok(bridge.includes("auditedReason"));
 });
+
+const v3Source=fs.readFileSync(path.join(__dirname,"..","lib","dialogue-orchestrator-v3.ts"),"utf8");
+const v3Js=ts.transpileModule(v3Source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const v3={};vm.runInNewContext(v3Js,{exports:v3,module:{exports:v3}});
+check("integrated v3 orchestration respects closed threads and active human discussion",()=>{
+ const closing=incrementalFlow.planConversationFlow({root:"오늘은 여기서 마무리하겠습니다",history:[],followUp:false});
+ const closed=v3.assembleDialogueDirective(nineExport.analyzeDialogue("오늘은 여기서 마무리하겠습니다"),closing,DEFAULT_CONVERSATION_SETTINGS,false);
+ assert.equal(closed.priority,"LISTEN");
+ assert.equal(closed.allowedRelations.length,0);
+ const humanActive=nineExport.analyzeDialogue("삼성전자 실적 움직임이 궁금하네요",[
+  {speaker:"A",text:"종목이 많이 움직였네요"},
+  {speaker:"B",text:"외국인 수급도 확인했어요"},
+  {speaker:"C",text:"실적 발표가 먼저네요"}]);
+ assert.equal(v3.assembleDialogueDirective(humanActive,
+  incrementalFlow.planConversationFlow({root:"삼성전자 실적 움직임이 궁금하네요",history:[],followUp:false}),
+  DEFAULT_CONVERSATION_SETTINGS,false).priority,"QUESTION_FIRST");
+});
+check("v3 follow-up relationship honors group settings and keeps peer discussion bounded",()=>{
+ const flow=incrementalFlow.planConversationFlow({root:"삼성전자 업황",history:[],
+  lastAiTurn:{speakerAccountId:"A",text:"실적이 먼저일 것 같아요"},followUp:true});
+ const analysis=nineExport.analyzeDialogue("삼성전자 업황",[],false);
+ const enabled=v3.assembleDialogueDirective(analysis,flow,{...DEFAULT_CONVERSATION_SETTINGS,allowFollowups:true},true);
+ assert.equal(enabled.priority,"TOPIC_FOLLOWUP");
+ assert.equal(enabled.allowedRelations.includes("PEER_ACK"),true);
+ const disabled=v3.assembleDialogueDirective(analysis,flow,{...DEFAULT_CONVERSATION_SETTINGS,allowFollowups:false},true);
+ assert.equal(disabled.allowedRelations.includes("PEER_ACK"),false);
+});
+check("market analysis summary is not mistaken for a conversation farewell",()=>{
+ const summary=incrementalFlow.planConversationFlow({root:"오늘 분석을 정리하겠습니다. 삼성전자 실적과 외국인 수급 변화는 함께 확인해야 합니다.",history:[],followUp:false});
+ assert.notEqual(summary.phase,"CLOSE");
+ const closing=incrementalFlow.planConversationFlow({root:"오늘은 여기서 마무리하겠습니다",history:[],followUp:false});
+ assert.equal(closing.phase,"CLOSE");
+});
+check("v3 directive is applied to production API and signoff silence is audited",()=>{
+ const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(api.includes("assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp)"));
+ assert.ok(api.includes("orchestrationRules,"));
+ assert.ok(api.includes('reason:"FLOW_CLOSED"'));
+});
