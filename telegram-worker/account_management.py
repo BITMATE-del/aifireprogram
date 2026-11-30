@@ -11,6 +11,23 @@ from telethon.errors import FloodWaitError, RPCError
 
 log=logging.getLogger("moment.account_actions")
 
+async def discover_groups(client,account_id,session,base,headers):
+    dialogs=await client.get_dialogs(limit=500)
+    groups=[{"id":str(d.id),"title":str(d.name or "그룹")[:120]}
+            for d in dialogs if d.is_group]
+    total=0
+    # Transport batches; never silently discard groups after the first 100.
+    for start in range(0,len(groups),80):
+        batch=groups[start:start+80]
+        async with session.post(base+"/api/bridge/groups",headers=headers,
+            json={"accountId":account_id,"groups":batch}) as response:
+            if response.status!=200:
+                raise RuntimeError("GROUP_DISCOVERY_SYNC_HTTP_"+str(response.status))
+            result=await response.json()
+            total+=int(result.get("count",0))
+    log.info("Telegram groups refreshed: account=%s count=%s",account_id,total)
+    return total
+
 async def perform(client, action):
     kind=action.get("type")
     data=action.get("data") or {}
@@ -77,7 +94,14 @@ async def poll_account(session,base,headers,connection):
         return
     payload={"accountId":connection.account_id,"id":str(task.get("id","")),"success":False}
     try:
-        result=await asyncio.wait_for(perform(connection.client,task),timeout=75)
+        if task.get("type")=="refresh_groups":
+            count=await asyncio.wait_for(discover_groups(connection.client,connection.account_id,session,base,headers),timeout=90)
+            result={"message":f"실제 텔레그램 그룹 {count}개 목록 갱신 완료"}
+        else:
+            result=await asyncio.wait_for(perform(connection.client,task),timeout=75)
+            if task.get("type")=="join_group":
+                # A successful group join must populate discovery without reconnecting.
+                await asyncio.wait_for(discover_groups(connection.client,connection.account_id,session,base,headers),timeout=90)
         payload.update({"success":True,**result})
     except FloodWaitError as exc:
         payload["message"]=f"텔레그램 요청 제한: {min(int(exc.seconds),86400)}초 뒤 다시 시도하세요."
