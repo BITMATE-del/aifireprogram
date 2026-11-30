@@ -121,3 +121,10 @@ check("server director uses per-group settings for turns and cadence",()=>{
  assert.ok(api.includes("export async function PUT"));
  assert.ok(panel.includes("이 그룹 설정 저장"));
 });
+
+check("director allows configured response counts above legacy 3",()=>{
+ const director=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(director.includes("Math.min(8,Math.max(1,Number(input?.conversationStep)||1))"));
+ const detailed=fs.readFileSync(path.join(__dirname,"..","lib","master-detailed.ts"),"utf8");
+ assert.ok(detailed.includes("그룹 세부설정의 최대 참여 인원"));
+});
