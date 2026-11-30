@@ -31,8 +31,9 @@ export async function POST(req:NextRequest){
     const savedPrompt=await db.query("SELECT content->>'conversationPrompt' AS prompt FROM moment_workspace_state WHERE id='primary'");
     const saved=typeof savedPrompt.rows[0]?.prompt==="string"?savedPrompt.rows[0].prompt:"";
     if(saved){
-     const compiled=parseMasterPrompt(saved);
-     if(compiled.errors.length===0)communityStyleNotes=compiled.rules.slice(0,5500);
+     // Legacy combined prompts are supported; new master prompts contain only common rules.
+     const compiled=saved.includes("[계정:")?parseMasterPrompt(saved):null;
+     communityStyleNotes=(compiled&&compiled.profiles.length?compiled.rules:saved).slice(0,5500);
     }
     // Interleave real member messages and previously sent AI messages in Telegram
     // order so the next response can continue the actual group conversation.
