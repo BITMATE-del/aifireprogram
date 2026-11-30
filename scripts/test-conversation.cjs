@@ -123,6 +123,7 @@ check("server director uses per-group settings for turns and cadence",()=>{
  assert.ok(bridge.includes("settings.expirySeconds"));
  assert.ok(bridge.includes("settings.groupCooldownSeconds"));
  assert.ok(bridge.includes("settings.allowFollowups"));
+ assert.ok(bridge.includes("conversationSettings:normalizeConversationSettings(last.conversation_settings)"));
  assert.ok(bridge.includes("spoken.has(p.accountId)"));
  assert.ok(sender.includes("nextConversationDelaySeconds(settings,jobId)"));
  assert.ok(api.includes("export async function PUT"));
@@ -442,6 +443,7 @@ check("one bounded second pass allowed for active peer conversation but not for 
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,followUp:false}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,lastAiText:"네"}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,decision:"reply",turnCount:1}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,decision:"reply",turnCount:0}),true);
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(discussion.includes("shouldReconsiderPeerSilence("));
  assert.ok(discussion.includes("effectiveThreshold"));
