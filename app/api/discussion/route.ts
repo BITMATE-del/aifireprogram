@@ -12,7 +12,7 @@ import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} fro
 import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
 import {planConversationFlow,flowInstructions} from "../../../lib/conversation-flow-planner";
 import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-orchestrator-v3";
-import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker} from "../../../lib/persona-voice-fingerprint";
+import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -171,7 +171,7 @@ export async function POST(req:NextRequest){
     orchestrationRules,
     "각 계정의 voiceGuidance는 고유 말투 참고이며, 선택된 계정의 personalPrompt가 최우선입니다. 다른 계정의 voiceGuidance는 선택된 발언에 섞지 마십시오.",
     "최근 발언과 같은 끝맺음 표현을 계속 사용하지 마세요. 특히 모든 계정이 ~네요/~같아요/~겠네요만 쓰는 현상을 피하고, 개인마다 말투와 발언 목적을 다르게 하세요.",
-    "일상적인 한국어 문장 뒤에 문자 < 를 붙이거나 HTML/인용 경계 기호로 끝내지 마세요.",
+    "일반 참여자들이 모두 ~다, ~습니다, ~했습니다로 끝나는 공문체를 사용하지 않도록 하세요. 각자의 성격과 말투를 살려 짧고 자연스러운 존댓말을 쓰세요.",
     "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
     communityStyleNotes,
     `현재 운영 설정: 참여 계정 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명, 반응 예민도 ${runtimeSettings.sensitivityLevel}/10, 정보 가치 기준 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점. 최소 인원은 강제가 아닙니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
@@ -314,8 +314,7 @@ export async function POST(req:NextRequest){
     const original=str(item.text??item.message??item.content,700);
     const voice=voiceProfileFor(matching);
     const voiceIssue=voiceCollision(original,history.slice(-8).map(x=>x.text),false);
-    const brokenEnding=/<\s*$/.test(original);
-    if(!isPresenterVoiceForMember(original)&&!voiceIssue.collision&&!brokenEnding)return t;
+    if(!isPresenterVoiceForMember(original)&&!voiceIssue.collision)return t;
 
     // Recast an expert-style answer into a listener's short personal reaction.
     // Never send the original unsuitable prose on rewrite failure.
@@ -330,14 +329,14 @@ export async function POST(req:NextRequest){
               "당신은 전문가의 발제를 듣는 일반 투자 커뮤니티 AI 참여자입니다. 다른 사람을 가르치는 해설자나 전문가가 아닙니다.",
               "제공된 초안의 전문가적인 말투를 제거하고, 실제 들은 내용 중 딱 하나에 대해 자연스러운 한국어 존댓말 한 문장(대체로 10~45자)으로 반응하세요.",
               "지금 발언할 인물의 voiceGuidance를 따르고, 앞선 다른 계정과 같은 문장 종결 표현을 반복하지 마세요. 자연스러운 짧은 평서문·감탄문·질문 중 인물에 맞는 하나를 선택합니다.", 
-              "형식 문자 < 로 끝내지 말고 글을 중간에 끊지 마세요.",
+              "직전 대화에서 ~다, ~습니다, ~했습니다가 반복된다면 같은 보고서체를 답습하지 말고 이 인물의 고유한 구어체 존댓말로 자연스럽게 바꿔주세요.",
               "개별 계정 성격을 유지하세요. 필요 없이 다른 투자자에게 행동을 지시하거나 기존 브리핑을 요약하지 않습니다.",
               "원문에서 확인할 수 없는 시세·수익·자기 거래·사적인 경험을 만들지 않습니다. AI 표시는 계정 및 그룹에서 유지하고, 평소 답변에 정체성을 반복 설명하지 않습니다.",
               "구체적인 의미 있는 반응이 불가능하면 빈 문자열을 반환하세요. 출력 JSON: {\"text\":\"...\"}"
             ].join("\\n")},
             {role:"user",content:JSON.stringify({expertMessage:human||topic,originalDraft:original,
               personaName:matching.name,personaPrompt:matching.prompt.slice(0,1500),
-              voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),
+              voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),lastRegisters:history.slice(-6).map(x=>endingRegister(x.text)),
               recentMessages:history.slice(-5)})}
           ]
         }),signal:AbortSignal.timeout(12000),cache:"no-store"
@@ -346,7 +345,7 @@ export async function POST(req:NextRequest){
         const body=await correction.json();
         const result=JSON.parse(body?.choices?.[0]?.message?.content||"{}");
         const rewritten=typeof result?.text==="string"?result.text.trim():"";
-        if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision&&!/<\s*$/.test(rewritten)){
+        if(rewritten&&!isPresenterVoiceForMember(rewritten)&&!voiceCollision(rewritten,history.slice(-8).map(x=>x.text)).collision){
           return {...item,text:rewritten};
         }
       }
@@ -364,7 +363,6 @@ export async function POST(req:NextRequest){
     if(!message){rejectedEmpty++;return [];}
     if(matching.participationRole==="member"&&isPresenterVoiceForMember(message)){rejectedRole++;return [];}
     if(matching.participationRole==="member"&&voiceCollision(message,history.slice(-8).map(x=>x.text)).collision){rejectedRole++;return [];}
-    if(/<\s*$/.test(message)){rejectedRole++;return [];}
     if(seen.has(normalize(message))||recentTexts.some(previous=>similarity(previous,message)>0.82)){
      rejectedRepeat++;return [];
     }
