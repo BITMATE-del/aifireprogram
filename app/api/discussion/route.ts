@@ -62,26 +62,36 @@ export async function POST(req:NextRequest){
   if(!communityStyleNotes)communityStyleNotes=effectiveMasterPrompt("");
   if(!groupId||!/^-?\d{1,20}$/.test(groupId)||!(await isAllowedGroup(groupId)))return NextResponse.json({error:"실제 연결이 허용된 텔레그램 그룹에서만 AI 대화가 가능합니다."},{status:403});
   if(!topic||people.length<1)return NextResponse.json({error:"실제 그룹 메시지와 배정된 AI 페르소나가 필요합니다."},{status:400});
+  // The coordinator may not own an API key. Try the other permitted group
+  // identities before failing; never disclose or log credential contents.
   const preferred=str(input?.credentialAccountId,120);
-  const allowedAccounts=new Set(people.map(p=>p.accountId).filter(Boolean));
-  const chosen=allowedAccounts.has(preferred)?preferred:people[0]?.accountId||"";
+  const authorizedAccounts=[...new Set(people.map(p=>p.accountId).filter(Boolean))];
+  const credentialCandidates=[...new Set([preferred,...authorizedAccounts].filter(id=>authorizedAccounts.includes(id)))];
   let key:string|null=null;
   let billedAccountId="";
-  if(chosen){
+  let overBudgetMessage="";
+  for(const account of credentialCandidates){
    try{
-    const credential=await effectiveAccountSecret(chosen,"openaiApiKey");
+    const credential=await effectiveAccountSecret(account,"openaiApiKey");
+    if(!credential.value)continue;
+    const budget=await checkAiBudget(account);
+    if(!budget.ok){overBudgetMessage=budget.message||"API 사용 한도 초과";continue;}
     key=credential.value;
-    if(key)billedAccountId=chosen;
+    billedAccountId=account;
+    break;
+   }catch{continue;}
+  }
+  if(!key){
+   try{
+    const shared=process.env.OPENAI_API_KEY||null;
+    if(shared){
+     const budget=await checkAiBudget("__server_default__");
+     if(budget.ok){key=shared;billedAccountId="__server_default__";}
+     else overBudgetMessage=budget.message||"API 사용 한도 초과";
+    }
    }catch{}
   }
-  if(!key){key=process.env.OPENAI_API_KEY||null;billedAccountId=key?"__server_default__":"";}
-  if(!key)return NextResponse.json({error:"연결된 OpenAI API 키가 없습니다. 실제 AI 대화에는 계정별 키 또는 서버 기본 키가 필요합니다."},{status:503});
-  if(billedAccountId){
-   try{
-    const budget=await checkAiBudget(billedAccountId);
-    if(!budget.ok)return NextResponse.json({error:budget.message||"API 사용 한도를 초과했습니다.",code:"AI_BUDGET_LIMIT"},{status:429});
-   }catch{return NextResponse.json({error:"API 사용 한도를 확인하지 못했습니다. 요청을 중단했습니다."},{status:503});}
-  }
+  if(!key)return NextResponse.json({error:overBudgetMessage||"활동 계정에서 사용 가능한 OpenAI API 키를 찾을 수 없습니다. 계정별 또는 공통 API 설정을 확인하세요.",code:"AI_CREDENTIAL_UNAVAILABLE"},{status:503});
   const speakers=people.filter(p=>p.participationRole!=="observer");
   if(!speakers.length)return NextResponse.json({error:"이 그룹의 모든 AI 계정이 관망 모드입니다. 최소 한 계정의 역할을 일반 참여자 또는 전문가로 변경하세요.",code:"NO_ACTIVE_SPEAKER"},{status:400});
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
