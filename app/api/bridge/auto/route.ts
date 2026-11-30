@@ -15,7 +15,7 @@ type Persona={id:string;name:string;role:string;style:string;risk:number;frequen
 type Speaker=Persona&{id:string;accountId:string;participationRole:"member"|"expert"|"observer"};
 type Inbox={id:string;message_id:string;body:string;observed_at:string};
 type Conversation={id:string;root_inbox_id:string;last_human_inbox_id:string;turn_count:number;last_outbox_id:string|null;status:string;next_decision_at:string};
-type Generated={mode?:string;decision?:string;decisionReason?:string;memorySummary?:string;error?:string;turns?:{speakerId:string;text:string;intent?:string}[]};
+type Generated={mode?:string;decision?:string;decisionReason?:string;followupRelation?:string|null;memorySummary?:string;error?:string;turns?:{speakerId:string;text:string;intent?:string}[]};
 
 async function audit(db:Awaited<ReturnType<typeof autoDb>>,chatId:string,sessionId:string,step:number,decision:string,reason:string,account?:string){
  await db.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason,selected_account)
@@ -222,7 +222,13 @@ export async function GET(req:NextRequest){
   if(!response.ok||value.mode!=="ai")throw Error(typeof value.error==="string"?value.error.slice(0,180):"AI 응답 오류");
   const first=Array.isArray(value.turns)?value.turns.find(x=>focusSpeakers.some(p=>p.id===x.speakerId)&&typeof x.text==="string"&&x.text.trim()):undefined;
   const selected=first?focusSpeakers.find(p=>p.id===first.speakerId):undefined;
-  const reason=(value.decisionReason||"추가 발언 불필요").slice(0,200);
+  const relationLabels:Record<string,string>={
+    SOURCE_REPLY:"전문가 원문 반응",PEER_ACK:"직전 의견 호응",
+    PEER_QUESTION:"직전 의견 되묻기",PEER_DIFFERENT_VIEW:"직전 의견 다른 관점"
+  };
+  const label=task==="followup"?relationLabels[String(value.followupRelation||"")]||"후속 의견":"";
+  const reason=(label?"["+label+"] ":"")+(value.decisionReason||"추가 발언 불필요");
+  const auditedReason=reason.slice(0,200);
   const c=await db.connect();
   try{
    await c.query("BEGIN");
@@ -237,7 +243,7 @@ export async function GET(req:NextRequest){
    if(!selected||!first||step>settings.maxReplies){
     await c.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1",[session.id]);
     await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason)
-      VALUES($1,$2,$3,'END',$4) ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step,reason]);
+      VALUES($1,$2,$3,'END',$4) ON CONFLICT(session_id,turn_step) DO NOTHING`,[chatId,session.id,step,auditedReason]);
     await markPoll(c,chatId,first?"max_turns":"ai_silent");await c.query("COMMIT");return respond({active:true,decision:"END",reason});
    }
    // Enforce a group-wide no-consecutive-identity rule in the same
@@ -264,7 +270,7 @@ export async function GET(req:NextRequest){
      [session.id,step,queued.rows[0].id,nextConversationDelaySeconds(settings,Number(queued.rows[0].id))]);
    await c.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason,selected_account)
      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(session_id,turn_step) DO NOTHING`,
-     [chatId,session.id,step,step===1?"SPEAK":"EXCHANGE",reason,selected.accountId]);
+     [chatId,session.id,step,step===1?"SPEAK":"EXCHANGE",auditedReason,selected.accountId]);
    const summary=typeof value.memorySummary==="string"?value.memorySummary.trim().slice(0,500):"";
    if(summary.length>10)await c.query(`INSERT INTO moment_group_memory(chat_id,summary)
      VALUES($1,$2) ON CONFLICT(chat_id) DO UPDATE SET summary=$2,updated_at=now()`,[chatId,summary]);
