@@ -9,7 +9,7 @@ export const dynamic="force-dynamic";
 const respond=(v:unknown,status=200)=>NextResponse.json(v,{status,headers:{"Cache-Control":"no-store"}});
 type Account={id:string;enabled?:boolean};
 type Assignment={accountId:string;groupId:string;personaId:string;mode:"member"|"expert"|"observer"};
-type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string};
+type Persona={id:string;name:string;role:string;style:string;risk:number;frequency?:"quiet"|"balanced"|"active";responseMode?:"reactive"|"balanced"|"independent";interests?:string;prompt?:string};
 type Speaker=Persona&{id:string;accountId:string;participationRole:"member"|"expert"|"observer"};
 type Inbox={id:string;message_id:string;body:string;observed_at:string};
 type Conversation={id:string;root_inbox_id:string;last_human_inbox_id:string;turn_count:number;last_outbox_id:string|null;status:string;next_decision_at:string};
