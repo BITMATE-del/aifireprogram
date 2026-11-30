@@ -1,4 +1,6 @@
 import {database} from "./workspace-db";
+import {tenantOwnerForChat} from "./tenant-workspace";
+import {getLicenseById,isLicenseActive} from "./license-store";
 let initialized:Promise<void>|null=null;
 export async function bridgeDatabase(){
  const db=await database();
@@ -84,10 +86,21 @@ export async function allowedChatsForAccount(accountId:string):Promise<Set<strin
  const allowed=allowedChats();
  const db=await bridgeDatabase();
  const result=await db.query("SELECT chat_id FROM moment_group_approvals WHERE account_id=$1",[accountId]);
- for(const row of result.rows)allowed.add(String(row.chat_id));
+ for(const row of result.rows){
+  const chat=String(row.chat_id);
+  const owner=await tenantOwnerForChat(chat);
+  if(owner&&!isLicenseActive(await getLicenseById(owner)))continue;
+  // A tenant credential cannot inherit a different tenant's group access.
+  if(owner&&(!/^lic_[a-f0-9]{32}_/.test(accountId)||
+      !accountId.startsWith("lic_"+owner.replace(/-/g,"")+"_")))continue;
+  if(!owner&&/^lic_[a-f0-9]{32}_/.test(accountId))continue;
+  allowed.add(chat);
+ }
  return allowed;
 }
 export async function isAllowedGroup(chatId:string):Promise<boolean>{
+ const owner=await tenantOwnerForChat(chatId);
+ if(owner)return isLicenseActive(await getLicenseById(owner));
  if(allowedChats().has(chatId))return true;
  const db=await bridgeDatabase();
  const r=await db.query("SELECT 1 FROM moment_group_approvals WHERE chat_id=$1 LIMIT 1",[chatId]);
