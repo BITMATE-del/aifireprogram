@@ -329,3 +329,12 @@ check("flow decisions reach production AI prompt, retaining original dialogue an
  assert.ok(api.includes("dialogueEngineRules,"));
  assert.ok(api.includes("personalPrompt:p.prompt"));
 });
+
+check("flow stages and reply targets are observable in operator decision records",()=>{
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ assert.ok(discussion.includes("flowPhase:flowPlan.phase"));
+ assert.ok(discussion.includes("flowTarget:flowPlan.target"));
+ assert.ok(bridge.includes("const flowTag="));
+ assert.ok(bridge.includes("auditedReason"));
+});
