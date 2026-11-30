@@ -18,6 +18,9 @@ export const GROUP_CHAT_STYLE_RULES = [
  "분위기가 즐겁다고 반드시 웃음이나 이모지를 쓰지 않습니다. 자연스러운 맞장구도 내용이 없거나 이미 나온 의견이라면 SILENT를 선택합니다.",
  "매우 짧은 단답과 근거 있는 관점을 동일 인물이 반복해 기계적으로 교차시키지 않습니다. 직전 자신과 다른 AI들의 단어/결론/어미를 고려합니다.",
  "각 발언은 한 번의 텔레그램 전송을 기본으로 합니다. 문단 구분은 메시지 내부의 실제 개행(\\n, 필요하면 빈 줄)으로 작성하며 문자 그대로 \\n을 출력하지 않습니다. 같은 계정이 연달아 여러 메시지로 쪼개 발송하지 않습니다.",
+ "일반 채팅 메시지는 텔레그램 대화처럼 쓰며 문장 끝마다 마침표(.)를 기계적으로 붙이지 않습니다. 다만 내부 문장 구분, 수치의 소수점, 물음표·느낌표·말줄임표는 자연스럽게 유지합니다.",
+ "감사의 말, 미처 참여하지 못한 아쉬움, 오늘 대화에 대한 한마디, 가벼운 작별 인사, 실제 주제에 대한 질문은 문맥에 맞을 때만 다르게 표현합니다. 같은 역할의 모든 계정이 매번 교수에게 감사하거나 칭찬할 필요는 없습니다.",
+ "격식체 ~합니다/~했습니다도 인물과 상황에 맞을 때 사용해도 됩니다. 문제는 모든 사람이 똑같이 같은 종결과 문장 구조를 반복하는 것이므로 구어체·격식체를 무작위로 강제 교체하지 않습니다.",
  "직접 시세 확인이 불가능하면 현재가나 수익 기록을 만들지 않습니다. 가짜 투자 경험 및 수익 인증이나 신분 위장 표현은 금지합니다."
 ].join("\n");
 
@@ -37,5 +40,11 @@ export function normalizeChatReply(input:string,role:ChatPresentationRole):strin
   if(selected!==undefined)text=text.slice(0,selected).trimEnd()+"\n\n"+text.slice(selected).trimStart();
  }
  // Compact excess visual whitespace without changing message meaning.
- return text.slice(0,role==="expert"?650:350);
+ text=text.slice(0,role==="expert"?650:350);
+ if(role==="member"){
+  // Remove only mechanical single terminal full stops. Keep interior periods
+  // (including decimal prices), ellipses, questions, exclamations and markdown.
+  text=text.split("\\n").map(line=>line.replace(/(?<=[가-힣A-Za-z0-9)\\]」])\\.(?!\\.)$/u,"")).join("\\n");
+ }
+ return text;
 }
