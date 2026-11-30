@@ -45,7 +45,7 @@ export function planConversationFlow(args:{
   phase==="SHIFT"?"화제가 달라졌으므로 과거 이야기로 끌고 가지 않고 최신 발언에 반응":
   "원문을 듣는 참여자 관점에서 짧게 반응할지 판단";
  return {phase,target,responseGoal,samePresenterSequence,hasHumanQuestion:humanQuestion,
-  previousAiTurn,shouldAvoidArtificialContinuation:closing||samePresenterSequence&&!humanQuestion&&!args.followUp};
+  previousAiTurn,shouldAvoidArtificialContinuation:closing};
 }
 export function flowInstructions(plan:FlowPlan):string{
  return [
@@ -55,7 +55,7 @@ export function flowInstructions(plan:FlowPlan):string{
   "직전 AI 참여자가 발언했다면 다음 AI는 원문뿐 아니라 직전 발언도 읽고, 실제 관련이 있는 경우에만 구체적 호응·되묻기·다른 관점을 선택합니다.",
   "참여가 부족하다는 이유만으로 대화를 조작해 이어가거나 가짜 사람/투자 경험을 만들지 않습니다. AI 참여는 명확히 식별 가능하게 운영합니다.",
   "사람의 새 질문·주제 전환은 기존 AI 후속보다 우선하고, 필요하면 대화를 즉시 닫습니다.",
-  plan.samePresenterSequence?"동일 발제자의 연속 글이 관찰됩니다. 각 글을 독립적인 여러 회원의 대화로 잘못 해석하지 마세요.":"",
+  plan.samePresenterSequence?"동일 발제자의 연속 글이 관찰됩니다. 중복 반응 대신 최신 발언에 실제로 새 논점이 있는지 확인하고, 의미가 있으면 전체 설명에 대한 짧은 반응 한 번을 고려하세요.":"",
   plan.shouldAvoidArtificialContinuation?"자연스러운 종료 또는 관망을 우선 검토하세요.":""
  ].filter(Boolean).join("\n");
 }
