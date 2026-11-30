@@ -3,6 +3,7 @@ import {autoDb,getAutoStatus} from "../../../lib/auto-conversation";
 import {isAllowedGroup,safeChatId} from "../../../lib/group-bridge";
 import {sameSiteRequest} from "../../../lib/request-origin";
 import {validateConversationSettings} from "../../../lib/conversation-settings";
+import {credentialDatabase,DEFAULT_ACCOUNT_ID} from "../../../lib/credential-vault";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -24,7 +25,41 @@ export async function GET(req:NextRequest){
      FROM moment_conversation_decisions WHERE chat_id=$1 ORDER BY id DESC LIMIT 12
     ) events`,[chatId])
   ]);
-  return reply({...state,session:active.rows[0]||null,
+  const workspace=await db.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
+  const saved=workspace.rows[0]?.content as {
+    accounts?:{id:string;enabled?:boolean}[];
+    assignments?:{accountId:string;groupId:string;personaId:string;mode:string}[];
+    people?:{id:string}[];
+  }|undefined;
+  const registered=new Set((saved?.accounts||[]).filter(a=>a.enabled!==false).map(a=>a.id));
+  const assignments=(saved?.assignments||[]).filter(a=>a.groupId===chatId&&a.mode!=="observer"&&registered.has(a.accountId));
+  const personaIds=new Set((saved?.people||[]).map(p=>p.id));
+  const online=await db.query("SELECT account_id FROM moment_telegram_heartbeats WHERE chat_id=$1 AND last_seen>now()-interval '90 seconds'",[chatId]);
+  const onlineIds=new Set(online.rows.map((r:{account_id:string})=>r.account_id));
+  const authorized=assignments.filter(a=>onlineIds.has(a.accountId));
+  const withPersona=authorized.filter(a=>personaIds.has(a.personaId));
+  let keyAccounts=new Set<string>();
+  try{
+   const vault=await credentialDatabase();
+   const credentials=await vault.query("SELECT account_id FROM moment_account_credentials WHERE openai_api_key_encrypted IS NOT NULL AND (account_id=ANY($1::text[]) OR account_id=$2)",
+    [[...new Set(authorized.map(a=>a.accountId))],DEFAULT_ACCOUNT_ID]);
+   keyAccounts=new Set(credentials.rows.map((row:{account_id:string})=>row.account_id));
+  }catch{}
+  const hasAiKey=keyAccounts.has(DEFAULT_ACCOUNT_ID)||Boolean(process.env.OPENAI_API_KEY)||
+    authorized.some(a=>keyAccounts.has(a.accountId));
+  const inboxState=await db.query(`SELECT COALESCE(MAX(i.id),0)::text AS latest_id,
+    (SELECT last_inbox_id::text FROM moment_auto_groups WHERE chat_id=$1) AS processed_id
+    FROM moment_group_inbox i WHERE i.chat_id=$1`,[chatId]);
+  const latestId=BigInt(inboxState.rows[0]?.latest_id||"0");
+  const processedId=BigInt(inboxState.rows[0]?.processed_id||"0");
+  const diagnostic={
+   assigned:assignments.length,online:authorized.length,withPersona:withPersona.length,
+   hasAiKey,unprocessedMessages:latestId>processedId,
+   state:!state.enabled?"stopped":!assignments.length?"no_assigned_accounts":
+    !authorized.length?"no_online_account":!withPersona.length?"no_personas":
+    !hasAiKey?"no_api_key":latestId>processedId?"pending_message":"ready"
+  };
+  return reply({...state,diagnostic,session:active.rows[0]||null,
    decisions:latest.rows.length?latest.rows.map((x:{type:string;reason:string;account:string|null;completed_at:Date})=>({
     type:x.type,reason:x.reason,accounts:x.account?[x.account]:[],status:x.type,claimed_at:x.completed_at,completed_at:x.completed_at
    })):decisions.rows});
