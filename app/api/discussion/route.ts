@@ -5,7 +5,7 @@ import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
 import {effectiveMasterPrompt} from "../../../lib/master-detailed";
-import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS} from "../../../lib/conversation-settings";
+import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
 type Turn={speakerId:string;speaker:string;text:string};
@@ -95,6 +95,8 @@ export async function POST(req:NextRequest){
     "후속 턴은 이전 계정과 다른 계정만 후보로 전달됩니다. 구체적인 새 관점이 없다면 silent로 종료합니다.",
     `현재 세션의 최대 서로 다른 AI 발언 인원은 ${runtimeSettings.maxReplies}명입니다. 유용한 후속이 없다면 그 전에 종료합니다.`,
     `운영자가 설정한 최소 참여 목표는 ${runtimeSettings.minReplies}명이지만 가치 없는 발언을 채우기 위해 생성하지 마세요.`,
+    `반응 예민도 ${runtimeSettings.sensitivityLevel}/10: ${SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]}. 1단계는 작은 유용한 정보도 검토하고 10단계는 뚜렷한 새 근거가 필요합니다. 대화를 억지로 이어가거나 확인되지 않은 수익과 사실을 만들지 않습니다.`,
+    `발언 후보의 정보 가치 relevanceScore를 0~100 정수로 평가합니다. 현재 관련성, 새 정보, 중복 여부, 회원에게 도움이 되는 정도를 평가하세요. 설정한 최소 기준은 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점입니다. 발언이 없을 때에는 turns=[]로 반환합니다.`,
     "응답의 목적은 정보를 보태거나 질문을 명확히 하는 것입니다. 대화를 억지로 지속하거나 질문으로 끝내려 하지 않습니다.",
     "인간의 대화 주도권을 우선합니다. 문장은 어색한 요약·교과서식 안내·상투적 맞장구를 피하고, 각 페르소나 말투와 길이를 구별합니다.",
     "frequency=quiet인 계정은 매우 드물게, active는 관련 주제에 조금 더 적극적으로, balanced는 중간 정도로 참여합니다. 어떤 성격도 반드시 말해야 하는 것은 아닙니다.",
@@ -105,14 +107,14 @@ export async function POST(req:NextRequest){
     "발언할 필요가 없다면 decision=\"silent\", turns=[]를 반환합니다. 필요한 경우에만 decision=\"reply\"를 반환합니다.",
     "자연스러운 존댓말을 유지하세요. 너무 딱딱한 공문체 대신 맥락에 맞는 문장을 쓰되 반말은 섞지 마세요.",
     "각 발언은 intent=INFORM|QUESTION|CLARIFY|AGREE_WITH_REASON|DISAGREE_WITH_REASON|ANSWER|ACKNOWLEDGE 중 하나를 가져야 합니다.",
-    '출력 JSON: {"decision":"silent|reply","reason":"운영자가 볼 짧은 한국어 근거","memorySummary":"최근 대화의 맥락 400자 이내","turns":[{"speakerId":"P1","intent":"ANSWER","text":"발언"}]}'
+    '출력 JSON: {"decision":"silent|reply","reason":"운영자가 볼 짧은 한국어 근거","memorySummary":"최근 대화의 맥락 400자 이내","relevanceScore":50,"turns":[{"speakerId":"P1","intent":"ANSWER","text":"발언"}]}'
 
   ]:[];
   const description=[
     MASTER_SYSTEM_RULES,
     "운영자가 저장한 마스터 대화 규칙(상위 안전·사실성 규칙을 넘어서지 않음):",
     communityStyleNotes,
-    `현재 운영 설정: 세션당 서로 다른 참여 계정 목표 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명. 최소값은 목표일 뿐이며 강제하지 않습니다. 새 근거가 없으면 침묵합니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
+    `현재 운영 설정: 참여 계정 ${runtimeSettings.minReplies}~${runtimeSettings.maxReplies}명, 반응 예민도 ${runtimeSettings.sensitivityLevel}/10, 정보 가치 기준 ${sensitivityMinScore(runtimeSettings.sensitivityLevel)}점. 최소 인원은 강제가 아닙니다. AI 후속 대화: ${runtimeSettings.allowFollowups?"허용":"비허용"}.`,
     "서버에서 승인한 실제 발언 횟수와 발언 간격 설정이 마스터 예시의 기본 3턴 수치보다 우선합니다.",
     "당신은 실제 텔레그램 투자 커뮤니티에 참여하는 AI 계정들의 대화 디렉터입니다.",
     "입력된 사람의 발언이 있다면 그 내용을 핵심으로 삼아 일반 참여자들의 후속 반응을 만드세요.",
@@ -167,7 +169,7 @@ export async function POST(req:NextRequest){
    }catch(error){console.error("AI usage ledger write failed",error instanceof Error?error.name:"unknown");}
   }
 
-  let parsed:{decision?:unknown;reason?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
+  let parsed:{decision?:unknown;relevanceScore?:unknown;reason?:unknown;memorySummary?:unknown;turns?:{speakerId?:unknown;text?:unknown;intent?:unknown}[]};
   try{parsed=JSON.parse(result?.choices?.[0]?.message?.content||"{}")}catch{return NextResponse.json({error:"AI 응답 형식을 해석할 수 없습니다."},{status:502});}
   const normalize=(v:string)=>v.toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"");
   const seen=new Set(history.slice(-20).map(x=>normalize(x.text)));
@@ -221,6 +223,15 @@ export async function POST(req:NextRequest){
     const safeIntent=["INFORM","QUESTION","CLARIFY","AGREE_WITH_REASON","DISAGREE_WITH_REASON","ANSWER","ACKNOWLEDGE"].includes(intent)?intent:"ANSWER";
     return [{speakerId:matching.id,speaker:matching.name,text:message,intent:safeIntent}];
   });
+  const relevanceScore=typeof parsed.relevanceScore==="number"&&Number.isFinite(parsed.relevanceScore)
+   ?Math.max(0,Math.min(100,Math.round(parsed.relevanceScore))):50;
+  if(directorMode&&turns.length&&!passesSensitivity(relevanceScore,runtimeSettings.sensitivityLevel)){
+   const required=sensitivityMinScore(runtimeSettings.sensitivityLevel);
+   return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"SENSITIVITY_FILTER",
+    decisionReason:`반응 예민도 ${runtimeSettings.sensitivityLevel}단계: 정보 가치 ${relevanceScore}점 / 기준 ${required}점으로 관망`,
+    relevanceScore,memorySummary:str(parsed.memorySummary,500),
+    notice:"설정한 예민도 기준에 따라 발언을 생략했습니다."},{headers:{"Cache-Control":"no-store"}});
+  }
   if(!turns.length){
     const reason=directorMode&&parsed.decision==="silent"?"DIRECTOR_SILENT":rawTurns.length===0?"MODEL_NO_TURNS":rejectedSpeaker?"UNKNOWN_SPEAKER":rejectedRepeat?"DUPLICATE_TURNS":"EMPTY_TURNS";
     const notice=reason==="DIRECTOR_SILENT"?"대화 디렉터가 이번 대화를 관망하기로 했습니다.":reason==="MODEL_NO_TURNS"
@@ -229,8 +240,8 @@ export async function POST(req:NextRequest){
       :reason==="DUPLICATE_TURNS"?"생성된 반응이 이전 대화와 동일해 제외됐습니다."
       :"AI가 빈 발언을 반환해 제외됐습니다.";
     console.info("AI discussion filtered", {reason,returned:rawTurns.length,rejectedSpeaker,rejectedRepeat,rejectedEmpty});
-    return NextResponse.json({mode:"ai",turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
+    return NextResponse.json({mode:"ai",turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
   }
-  return NextResponse.json({mode:"ai",turns,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
+  return NextResponse.json({mode:"ai",turns,decision:"reply",decisionReason:str(parsed.reason,180)||"유용한 후속 발언",relevanceScore,memorySummary:str(parsed.memorySummary,500),notice:"대화 흐름에 맞는 반응을 생성했습니다."},{headers:{"Cache-Control":"no-store"}});
  }catch{return NextResponse.json({error:"토론 생성 중 서버 오류가 발생했습니다."},{status:500})}
 }
