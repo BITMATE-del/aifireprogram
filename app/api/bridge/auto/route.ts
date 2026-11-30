@@ -4,6 +4,7 @@ import {autoDb} from "../../../../lib/auto-conversation";
 import {POST as generate} from "../../discussion/route";
 import {eligibleConversationCandidates,selectConversationCandidates} from "../../../../lib/conversation-policy";
 import {parseMasterPrompt} from "../../../../lib/master-persona";
+import {workspaceKeyForChat} from "../../../../lib/tenant-workspace";
 import {normalizeConversationSettings,nextConversationDelaySeconds,DEFAULT_CONVERSATION_SETTINGS} from "../../../../lib/conversation-settings";
 
 export const runtime="nodejs";
@@ -36,11 +37,12 @@ export async function GET(req:NextRequest){
  const accountId=safeAccountId(req.nextUrl.searchParams.get("accountId"));
  const chatId=safeChatId(req.nextUrl.searchParams.get("chatId"));
  if(!accountId||!chatId||!(await isAllowedGroup(chatId)))return respond({error:"계정 또는 그룹 권한 오류"},403);
+ const workspaceId=await workspaceKeyForChat(chatId);
  if(req.nextUrl.searchParams.get("diagnostic")==="1"){
   try{
    const db=await autoDb();
    const status=await db.query("SELECT enabled,last_poll_status,last_decision_status,last_error,last_poll_at,last_decision_at,last_inbox_id,conversation_settings FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
-   const state=await db.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
+   const state=await db.query("SELECT content FROM moment_workspace_state WHERE id=$1",[workspaceId]);
    const snapshot=state.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[]}|undefined;
    const accounts=new Set((snapshot?.accounts||[]).filter(x=>x.enabled!==false).map(x=>x.id));
    const assignments=(snapshot?.assignments||[]).filter(x=>x.groupId===chatId&&x.mode!=="observer"&&accounts.has(x.accountId));
@@ -80,7 +82,7 @@ export async function GET(req:NextRequest){
   const config=await client.query("SELECT enabled,min_interval_seconds,last_inbox_id,last_generated_at,conversation_settings FROM moment_auto_groups WHERE chat_id=$1 FOR UPDATE",[chatId]);
   settings=normalizeConversationSettings(config.rows[0]?.conversation_settings);
   if(!config.rows[0]?.enabled){await client.query("COMMIT");return respond({active:false});}
-  const stateResult=await client.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
+  const stateResult=await client.query("SELECT content FROM moment_workspace_state WHERE id=$1",[workspaceId]);
   const state=stateResult.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[];conversationPrompt?:string}|undefined;
   const master=typeof state?.conversationPrompt==="string"&&state.conversationPrompt.includes("[계정:")?parseMasterPrompt(state.conversationPrompt):null;
   const masterPeople=new Map((master?.errors.length===0?master.profiles:[]).map(x=>[x.accountId,x]));
