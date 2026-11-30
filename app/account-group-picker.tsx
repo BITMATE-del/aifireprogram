@@ -3,7 +3,7 @@ import {useCallback,useEffect,useState} from "react";
 import {Check,RefreshCw,Search,Users,WifiOff,X} from "lucide-react";
 type Group={id:string;name:string};
 type Assignment={accountId:string;groupId:string;personaId:string;mode:"member"|"expert"|"observer"};
-type WorkspaceState={accounts:unknown[];groups:Group[];people:unknown[];assignments:Assignment[];messages:unknown[];activeGroup:string};
+type WorkspaceState={accounts:unknown[];groups:Group[];people:unknown[];assignments:Assignment[];messages:unknown[];activeGroup:string;conversationPrompt?:string};
 type Found={accountId:string;id:string;name:string;detectedAt:string;allowed:boolean};
 export default function AccountGroupPicker({accountId,assignments,onSynced}:{
  accountId:string;
