@@ -7,7 +7,33 @@ import {ConversationSettings} from "../lib/conversation-settings";
 type InboxMessage={id:string;chat_id:string;message_id:string;sender_name:string;body:string;observed_at:string};
 type Outgoing={id:string;account_id:string;body:string;status:string;last_error:string|null};
 type DirectorDecision={type:string|null;reason:string|null;accounts:string[]|null;status:string;completed_at:string|null;claimed_at:string};
-type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
+type Runtime={chatId:string;enabled:boolean;disclosureConfirmed:boolean;intervalSeconds:number;lastError:string|null;lastGeneratedAt:string|null;lastPollStatus:string|null;lastPollAt:string|null;settings:ConversationSettings;decisions?:DirectorDecision[];session?:{status:string;turn_count:number;updated_at:string}|null};
+const pollLabels:Record<string,string>={
+ no_online_account:"활동 가능한 온라인 AI 계정이 없습니다. 계정 상태·그룹 배정을 확인하세요.",
+ no_personas:"대화에 사용할 개별 프롬프트/페르소나가 없습니다. 계정별 설정과 그룹 배정을 확인하세요.",
+ already_deciding:"이전 대화 판단을 처리 중입니다.",
+ no_last_turn:"이전 발언 연결 정보가 없어 세션을 종료했습니다.",
+ waiting_send:"AI 메시지가 실제 전송되기를 기다립니다.",
+ session_end:"이번 대화가 종료됐습니다.",
+ waiting_context:"다음 AI 발언까지 설정된 텀을 기다립니다.",
+ no_other_speaker:"추가로 발언할 다른 계정이 없습니다.",
+ session_observing:"현재 진행 중인 대화를 관찰하고 있습니다.",
+ no_new_message:"처리할 새 사람 메시지가 없습니다.",
+ observing:"메시지를 수신했습니다. 설정된 관찰 시간을 기다립니다.",
+ expired_inbox:"메시지 유효 시간이 지나 해당 대화를 건너뛰었습니다.",
+ group_cooldown:"새 대화 사이에 설정된 최소 간격을 적용하고 있습니다.",
+ previously_evaluated:"이 메시지는 이미 검토한 대화입니다.",
+ missing_original:"원본 메시지를 찾지 못했습니다.",
+ deciding:"새 메시지를 분석해 발언 여부를 판단하는 중입니다.",
+ no_eligible_candidates:"발언 가능한 후보가 없거나 계정별 휴식 시간이 남아 있습니다.",
+ ai_silent:"디렉터가 추가 발언이 필요 없다고 판단했습니다.",
+ max_turns:"이번 대화의 최대 발언 인원에 도달했습니다.",
+ same_account_as_last_speaker:"동일 계정의 연속 발언을 차단했습니다.",
+ queued_first_reply:"AI 첫 발언을 전송 대기열에 등록했습니다.",
+ queued_followup:"추가 AI 발언을 전송 대기열에 등록했습니다.",
+ cancelled_new_human:"새 회원 메시지로 기존 예약 발언을 취소했습니다.",
+ generation_error:"AI 판단 중 오류가 발생했습니다. 아래 오류 내용을 확인하세요."
+};
 const stateLabel=(s:string)=>s==="pending"?"발송 대기":s==="sending"?"발송 중":s==="sent"?"전송 완료":s==="failed"?"전송 확인 필요":s==="cancelled"?"취소됨":s;
 export default function GroupLiveInbox({groupId}:{groupId:string}){
  const [messages,setMessages]=useState<InboxMessage[]>([]);
@@ -76,6 +102,11 @@ export default function GroupLiveInbox({groupId}:{groupId:string}){
    </div>
   </div>
   <ConversationSettingsPanel chatId={groupId} settings={runtime?.settings} onSaved={()=>refresh(false)}/>
+  <div className="nxAutoNotice" role="status" style={{marginTop:12}}>
+   <strong>중앙 디렉터 최근 실행 상태</strong>
+   <p style={{margin:"6px 0"}}>{runtime?.lastPollStatus?pollLabels[runtime.lastPollStatus]||runtime.lastPollStatus:"아직 기록된 대화 판단 요청이 없습니다."}</p>
+   <small>{runtime?.lastPollAt?"마지막 판단: "+new Date(runtime.lastPollAt).toLocaleString("ko-KR"):""}</small>
+  </div>
   {runtime?.lastError&&<div className="nxAutoError" role="alert">최근 AI 처리 오류: {runtime.lastError}</div>}
   {notice&&<div className="nxAutoNotice" role="status">{notice}</div>}
   <div className="nxDirectorLog">
