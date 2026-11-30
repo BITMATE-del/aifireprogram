@@ -128,6 +128,9 @@ export async function POST(req:NextRequest){
     if(!found.rowCount)return respond({error:"해당 텔레그램 계정에서 발견된 그룹만 선택할 수 있습니다."},403);
     const root=await client.query("SELECT 1 FROM moment_group_approvals WHERE chat_id=$1 AND account_id NOT LIKE 'lic_%' LIMIT 1",[chatId]);
     if(root.rowCount)return respond({error:"기존 관리자 그룹으로 등록된 방입니다."},409);
+    const primary=await client.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
+    const rootState=primary.rows[0]?.content as {groups?:{id?:string}[]}|undefined;
+    if(rootState?.groups?.some(g=>g.id===chatId))return respond({error:"이미 총관리자 작업공간에 등록된 그룹입니다."},409);
     await tenantDb();
     await client.query("INSERT INTO moment_tenant_groups(chat_id,license_id) VALUES($1,$2::uuid) ON CONFLICT DO NOTHING",[chatId,license.id]);
     const owner=await client.query("SELECT license_id::text AS id FROM moment_tenant_groups WHERE chat_id=$1",[chatId]);
@@ -147,6 +150,6 @@ export async function POST(req:NextRequest){
     [key,JSON.stringify(state)]);
    await client.query("COMMIT");
    return respond({ok:true});
-  }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{client.release()}
+  }catch(e){await client.query("ROLLBACK").catch(()=>{});throw e}finally{await client.query("ROLLBACK").catch(()=>{});client.release()}
  }catch(e){console.error("tenant write",e instanceof Error?e.name:"unknown");return respond({error:"라이선스 작업 저장에 실패했습니다."},503)}
 }
