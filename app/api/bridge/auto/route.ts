@@ -36,6 +36,33 @@ export async function GET(req:NextRequest){
  const accountId=safeAccountId(req.nextUrl.searchParams.get("accountId"));
  const chatId=safeChatId(req.nextUrl.searchParams.get("chatId"));
  if(!accountId||!chatId||!(await isAllowedGroup(chatId)))return respond({error:"계정 또는 그룹 권한 오류"},403);
+ if(req.nextUrl.searchParams.get("diagnostic")==="1"){
+  try{
+   const db=await autoDb();
+   const status=await db.query("SELECT enabled,last_poll_status,last_decision_status,last_error,last_poll_at,last_decision_at,last_inbox_id FROM moment_auto_groups WHERE chat_id=$1",[chatId]);
+   const state=await db.query("SELECT content FROM moment_workspace_state WHERE id='primary'");
+   const snapshot=state.rows[0]?.content as {accounts?:Account[];assignments?:Assignment[];people?:Persona[]}|undefined;
+   const accounts=new Set((snapshot?.accounts||[]).filter(x=>x.enabled!==false).map(x=>x.id));
+   const assignments=(snapshot?.assignments||[]).filter(x=>x.groupId===chatId&&x.mode!=="observer"&&accounts.has(x.accountId));
+   const heartbeats=await db.query("SELECT account_id FROM moment_telegram_heartbeats WHERE chat_id=$1 AND last_seen>now()-interval '90 seconds'",[chatId]);
+   const online=new Set(heartbeats.rows.map((x:{account_id:string})=>x.account_id));
+   const personas=new Set((snapshot?.people||[]).map(x=>x.id));
+   const eligible=assignments.filter(x=>online.has(x.accountId));
+   const latest=await db.query("SELECT COALESCE(MAX(id),0)::text AS last_id FROM moment_group_inbox WHERE chat_id=$1",[chatId]);
+   const last=status.rows[0]||{};
+   return respond({active:!!last.enabled,
+    lastPollStatus:last.last_poll_status||null,lastDecisionStatus:last.last_decision_status||null,
+    lastError:last.last_error||null,lastPollAt:last.last_poll_at||null,lastDecisionAt:last.last_decision_at||null,
+    assigned:assignments.length,online:eligible.length,
+    withPersona:eligible.filter(x=>personas.has(x.personaId)).length,
+    latestInboxId:latest.rows[0]?.last_id||"0",
+    lastProcessedInboxId:String(last.last_inbox_id||0)});
+  }catch(error){
+   console.error("director diagnostic",error instanceof Error?error.name:"unknown");
+   return respond({error:"자동 대화 진단 조회 실패"},503);
+  }
+ }
+
  const db=await autoDb(),client=await db.connect();
  let session:Conversation|null=null;
  let candidate:Inbox|null=null;
