@@ -63,3 +63,9 @@ assert.equal(detailed.effectiveMasterPrompt(custom),custom);
 assert.ok(discussionSource.includes("effectiveMasterPrompt"));
 assert.ok(discussionSource.includes("slice(0,18000)"));
 console.log("PASS: full master rules applied, short legacy default expanded, operator custom text preserved");
+
+const workerSource=fs.readFileSync(path.join(__dirname,"..","telegram-worker","worker.py"),"utf8");
+assert.ok(workerSource.includes("heartbeats=[heartbeat_group(connection,chat_id)"));
+assert.ok(workerSource.includes('decision=await bridge_json(session,"GET","/api/bridge/auto"'));
+assert.ok(!workerSource.includes("coordinator.get(chat_id)==connection.account_id"));
+console.log("PASS: worker delegates coordinator selection to server after live heartbeats");
