@@ -95,7 +95,8 @@ export async function GET(req:NextRequest){
    if(master&&master.errors.length===0&&!profile)return [];
    if(!p&&!profile)return [];
    const fallback:Persona=p||{id:"master-"+a.accountId,name:profile?.name||a.accountId,role:"일반 참여",style:"존댓말",risk:50};
-   return [{...fallback,name:profile?.name||fallback.name,prompt:profile?.description||fallback.prompt,
+   return [{...fallback,name:p?.name||profile?.name||fallback.name,
+     prompt:[p?.prompt?.trim(),profile?.description?.trim()].filter((part,i,all)=>!!part&&(i===0||part!==all[0])).join("\n\n[기존 마스터 계정 참고 설명]\n")||fallback.prompt,
      id:a.accountId+"::"+chatId,accountId:a.accountId,participationRole:a.mode}];
   });
   if(!speakers.length){await markPoll(client,chatId,"no_personas");await client.query("COMMIT");return respond({active:true,idle:"no_personas"});}
