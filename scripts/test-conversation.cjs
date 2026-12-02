@@ -296,7 +296,7 @@ check("follow-up can reply to original message or previous AI with purposeful ac
 check("live AI director receives last turn and chooses peer vs original relationship",()=>{
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
- assert.ok(discussion.includes("FOLLOWUP_RELATION_GUIDANCE"));
+ assert.ok(discussion.includes("relationshipState:relationshipPlan.state"));
  assert.ok(discussion.includes("followupRelation"));
  assert.ok(discussion.includes("followupIsSubstantive"));
  assert.ok(bridge.includes("lastAiTurn:lastAi?"));
