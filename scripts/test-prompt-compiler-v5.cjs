@@ -10,7 +10,8 @@ function load(file,imports={}){
  return exp;
 }
 const legacy=load("lib/master-detailed.ts");
-const compiler=load("lib/prompt-compiler-v5.ts",{"./master-detailed":legacy});
+const corpus=load("lib/conversation-corpus-profile.ts");
+const compiler=load("lib/prompt-compiler-v5.ts",{"./master-detailed":legacy,"./conversation-corpus-profile":corpus});
 let count=0;function check(title,fn){fn();console.log("PASS",title);count++}
 const directorOpts={
  operatorText:"",sensitivity:2,maxTurns:4,minimumTarget:3,followUp:true,
