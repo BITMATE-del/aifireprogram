@@ -8,7 +8,8 @@ function load(file,imports={}){
  return exported;
 }
 const voices=load("lib/persona-voice-fingerprint.ts");
-const quality=load("lib/dialogue-quality.ts",{"./persona-voice-fingerprint":voices});
+const corpus=load("lib/conversation-corpus-profile.ts");
+const quality=load("lib/dialogue-quality.ts",{"./persona-voice-fingerprint":voices,"./conversation-corpus-profile":corpus});
 const motives=load("lib/persona-deliberation.ts");
 let passed=0;
 function check(title,fn){fn();passed++;console.log("PASS",title)}
