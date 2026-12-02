@@ -10,7 +10,8 @@ function loadModule(file,imports={}){
 }
 const events=loadModule("lib/conversation-event-policy.ts");
 const voices=loadModule("lib/persona-voice-fingerprint.ts");
-const quality=loadModule("lib/dialogue-quality.ts",{"./persona-voice-fingerprint":voices});
+const corpus=loadModule("lib/conversation-corpus-profile.ts");
+const quality=loadModule("lib/dialogue-quality.ts",{"./persona-voice-fingerprint":voices,"./conversation-corpus-profile":corpus});
 const defaults=loadModule("lib/master-detailed.ts");
 const compiler=loadModule("lib/prompt-compiler-v5.ts",{"./master-detailed":defaults});
 let count=0;function check(title,fn){fn();console.log("PASS",title);count++;}
