@@ -73,8 +73,17 @@ check("runtime uses new event path for Sol, Luna and replay, without altering Te
  for(const token of ["const eventPlan=classifyConversationEvent(","shouldReconsiderEventSilence(",
    "eventReconsiderationInstruction(eventPlan)","eventKind:eventPlan.kind",
    "eventGuidance:eventPlan.guidance","eventKind:eventPlan.kind,",
-   'reason:"UNVERIFIED_GAIN_NO_FOLLOWUP"']) assert.ok(s.includes(token),"Missing "+token);
+   "eventKind:eventPlan.kind,followUp"]) assert.ok(s.includes(token),"Missing "+token);
  const bridge=fs.readFileSync(path.join(root,"app/api/bridge/auto/route.ts"),"utf8");
  assert.ok(bridge.includes("source_type='auto'"));
+});
+check("celebration follow-ups use ordinary session limits rather than a hard stop",()=>{
+ const api=fs.readFileSync(path.join(root,"app/api/discussion/route.ts"),"utf8");
+ assert.ok(!api.includes('reason:"UNVERIFIED_GAIN_NO_FOLLOWUP"'));
+ assert.ok(api.includes("const eventPlan=classifyConversationEvent("));
+ assert.ok(api.includes("shouldReconsiderPeerSilence("));
+ const plan=events.classifyConversationEvent(congratulations);
+ assert.ok(plan.guidance.includes("여러 턴에 걸쳐"));
+ assert.ok(plan.guidance.includes("AI 계정임을 명확히 표시"));
 });
 console.log("Non-question event conversation tests:",count,"passed");
