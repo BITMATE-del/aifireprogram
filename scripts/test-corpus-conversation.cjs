@@ -43,7 +43,8 @@ check("source-derived short voice and actual peer continuation reach the model",
  assert.ok(s.includes("12자"));
  assert.ok(s.includes("3~40자"));
  const r=prompts.compileDirectorPrompt({operatorText:"",sensitivity:5,minimumTarget:3,maxTurns:4,followUp:true,activeHumanConversation:false,socialEligible:false,
-  riskMessage:false,flowPhase:"DEVELOP",relationshipState:"OPEN_OPINION",relationshipHint:"직전 의견을 받음",allowedRelations:["PEER_ACK"],isQuestion:false});
+  riskMessage:false,flowPhase:"DEVELOP",relationshipState:"OPEN_OPINION",relationshipHint:"직전 의견을 받음",allowedRelations:["PEER_ACK"],isQuestion:false,conversationStep:2});
  assert.ok(r.includes("반드시 새로운 시세 정보나 질문이 필요하지 않습니다"));
+ assert.ok(r.includes("현재 차례는 2턴입니다"));
 });
 console.log("Telegram HTML source-backed conversation regression:",count,"passed");
