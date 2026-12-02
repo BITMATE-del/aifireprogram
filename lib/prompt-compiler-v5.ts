@@ -7,6 +7,8 @@
  * Server-side enforcement (group permissions, dedup, cooldowns, quality gates)
  * is never delegated to model instructions.
  */
+import {MASTER_DETAILED_PROMPT,isLegacyCompactMaster} from "./master-detailed";
+
 export type CompactDirectorInput={
  operatorText:string;
  sensitivity:number;
@@ -22,17 +24,12 @@ export type CompactDirectorInput={
  allowedRelations:readonly string[];
  isQuestion:boolean;
 };
-const DEFAULT_TEMPLATE_MARKERS=[
- "MOMENT HUMAN CONVERSATION DIRECTOR",
- "# MOMENT 통합 AI 대화 프롬프트",
- "# 마스터 대화 디렉터 운영 규칙"
-];
 export function activeOperatorText(raw:string):string{
  const trimmed=raw.trim();
  if(!trimmed)return "";
  // Saved templates remain stored exactly as they were. They need not be sent
  // verbatim when their baseline instructions are now enforced by compiler.
- if(DEFAULT_TEMPLATE_MARKERS.some(marker=>trimmed.includes(marker)))return "";
+ if(trimmed===MASTER_DETAILED_PROMPT.trim()||isLegacyCompactMaster(trimmed))return "";
  return trimmed.slice(0,12000);
 }
 export function compileDirectorPrompt(input:CompactDirectorInput):string{
