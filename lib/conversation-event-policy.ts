@@ -43,7 +43,7 @@ export function classifyConversationEvent(message:string):EventReactionPlan{
   requiresVerification:false,socialEngagement:true},
  UNVERIFIED_GAIN_NOTICE:{reason:"수익·투자금액을 포함한 축하 공지이며 숫자와 실적은 미검증",
   allowedPurposes:["ACKNOWLEDGE","SOCIAL_REPLY","CONDITION"],
-  guidance:"게시된 금액·수익률·투자 결과는 검증되지 않은 주장입니다. 실제 수익이 입증되었다고 단정하거나 재인용·확인·보증하지 마세요. 본인의 수익·매수·성공 경험을 꾸미지 마세요. 가능하다면 '고생하셨어요' 같은 중립적 인사 정도만 검토하고, 광고처럼 여러 AI가 축하를 쏟아내는 것은 피하세요.",
+  guidance:"게시된 금액·수익률·투자 결과는 검증되지 않은 주장입니다. 실적을 확인·보증하거나 자신이 직접 투자해 수익을 얻었다고 꾸미지 마세요. 자연스러운 축하·격려·안부·앞선 참여자의 말에 대한 호응은 여러 턴에 걸쳐 이어질 수 있습니다. AI 계정임을 명확히 표시하고 실제 고객의 자발적 후기처럼 위장하지 마세요.",
   requiresVerification:true,socialEngagement:true},
  ANNOUNCEMENT:{reason:"일정·운영 공지에 대해 필요한 확인·이해 표현 고려",
   allowedPurposes:["ACKNOWLEDGE","ASK","SOCIAL_REPLY"],
@@ -70,5 +70,5 @@ export function shouldReconsiderEventSilence(args:{
 }
 export function eventReconsiderationInstruction(plan:EventReactionPlan):string{
  return "이번 글 유형은 "+plan.kind+"입니다. 질문이 없다는 이유만으로 반응을 종료하지 마세요. "+
- plan.guidance+" 반응하더라도 한 계정의 짧고 의미 있는 발언만 선택하고, 이미 사람들의 대화가 충분하면 silent로 끝내세요.";
+ plan.guidance+" 한 판단 단계에서는 한 계정의 짧고 의미 있는 발언을 선택합니다. 다음 참여자는 기존 세션 설정과 실제 후속 맥락에 따라 별도로 검토하며, 이미 사람들의 대화가 충분하면 silent로 끝내세요.";
 }
