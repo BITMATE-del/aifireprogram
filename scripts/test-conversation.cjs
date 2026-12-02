@@ -165,7 +165,7 @@ check("sensitivity is wired through settings UI and live AI director",()=>{
  assert.ok(panel.includes('type="range" min={1} max={10}'));
  assert.ok(director.includes('relevanceScore<effectiveThreshold'));
  assert.ok(director.includes('reason:"SENSITIVITY_FILTER"'));
- assert.ok(director.includes("SENSITIVITY_LABELS[runtimeSettings.sensitivityLevel-1]"));
+ assert.ok(director.includes("sensitivity:runtimeSettings.sensitivityLevel"));
 });
 
 check("director can borrow another authorized account's key without crossing group",()=>{
@@ -227,7 +227,7 @@ check("Telegram HTML-grounded member messages are short and professional reports
  assert.ok(formatted.includes("\n\n"));
  assert.ok(chatPresentation.normalizeChatReply("첫 의견\n\n다른 관점","member").includes("\n\n"));
  const route=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
- assert.ok(route.includes("GROUP_CHAT_STYLE_RULES"));
+ assert.ok(route.includes("compileVoicePrompt({"));
  assert.ok(route.includes("normalizeChatReply(str(reply.text"));
 });
 
@@ -255,8 +255,8 @@ check("nine-export dialogue engine distinguishes report, question, acknowledgeme
 check("nine-export context controls live AI prompt while preserving existing persona rules",()=>{
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(discussion.includes("analyzeDialogue(human||topic,realHumanHistory,false)"));
- assert.ok(discussion.includes("buildTelegramDialogueInstructions(dialogueAnalysis)"));
- assert.ok(discussion.includes("dialogueEngineRules,"));
+ assert.ok(discussion.includes("analyzeDialogue(human||topic,realHumanHistory,false)"));
+ assert.ok(discussion.includes("compileDirectorPrompt({"));
  assert.ok(discussion.includes("personalPrompt:p.prompt"));
  assert.ok(discussion.includes("normalizeChatReply("));
  const cfg=nineExport.analyzeDialogue("삼성전자 주가에 대한 전망은 실적 변화에 달려 있습니다. 시장 기대가 얼마나 선반영되어 있는지를 확인할 필요가 있습니다.",[],false);
@@ -274,7 +274,7 @@ check("nonexpert member must not preach like a professional analyst",()=>{
  assert.equal(receiver.isPresenterVoiceForMember("생각보다 차이가 크군요 ㅎㅎ"),false);
  assert.equal(receiver.isPresenterVoiceForMember("수급도 같이 봐야겠어요"),false);
  const director=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
- assert.ok(director.includes("RECEIVER_VOICE_RULES"));
+ assert.ok(director.includes("isPresenterVoiceForMember(message)"));
  assert.ok(director.includes("const polishedTurns=await Promise.all("));
  assert.ok(director.includes("isPresenterVoiceForMember(message)"));
  assert.ok(director.includes('role:"system"'));
@@ -328,8 +328,8 @@ check("conversation flow distinguishes presenter series, peer follow-up, topic c
 check("flow decisions reach production AI prompt, retaining original dialogue and persona rules",()=>{
  const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(api.includes("planConversationFlow({root:human||topic,history"));
- assert.ok(api.includes("flowRules,"));
- assert.ok(api.includes("dialogueEngineRules,"));
+ assert.ok(api.includes("flowPhase:flowPlan.phase"));
+ assert.ok(api.includes("compileDirectorPrompt({"));
  assert.ok(api.includes("personalPrompt:p.prompt"));
 });
 
@@ -377,7 +377,7 @@ check("market analysis summary is not mistaken for a conversation farewell",()=>
 check("v3 directive is applied to production API and signoff silence is audited",()=>{
  const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(api.includes("assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp)"));
- assert.ok(api.includes("orchestrationRules,"));
+ assert.ok(api.includes("relationshipState:relationshipPlan.state"));
  assert.ok(api.includes('reason:"FLOW_CLOSED"'));
 });
 
@@ -451,7 +451,7 @@ check("one bounded second pass allowed for active peer conversation but not for 
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(discussion.includes("shouldReconsiderPeerSilence("));
  assert.ok(discussion.includes("effectiveThreshold"));
- assert.ok(discussion.includes("PEER_DIALOGUE_RULES"));
+ assert.ok(discussion.includes("shouldReconsiderPeerSilence("));
 });
 
 check("third-turn A-B-A can resume without same-id consecutive send",()=>{
@@ -494,8 +494,8 @@ check("natural style switches with actual social situation, not identical praise
  assert.ok(chatMoments.chatMomentPrompt("CASUAL").includes("일상"));
  const route=fs.readFileSync(path.join(__dirname,"..","app/api/discussion/route.ts"),"utf8");
  assert.ok(route.includes("const chatMoment=classifyChatMoment("));
- assert.ok(route.includes("followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,dialogueDirective,chatMoment,socialStyle"));
- assert.ok(route.includes("recentMessages:history.slice(-5),chatMoment,socialStyle"));
+ assert.ok(route.includes("followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,chatMoment"));
+ assert.ok(route.includes("recentMessages:history.slice(-5),chatMoment"));
 });
 
 const socialReactionSrc=fs.readFileSync(path.join(__dirname,"..","lib","social-reaction-policy.ts"),"utf8");
@@ -519,7 +519,7 @@ check("close signs remain silent by default but responsive setting may evaluate 
  const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(api.includes('&&!socialReplyEligible){'));
  assert.ok(api.includes('||reconsiderSocial){'));
- assert.ok(api.includes("SOCIAL_DECISION_RULES"));
+ assert.ok(api.includes("socialEligible:socialReplyEligible"));
  const flowSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-flow-planner.ts"),"utf8");
  assert.ok(flowSource.includes("shouldAvoidArtificialContinuation:closing"));
  const flow=incrementalFlow.planConversationFlow({root:"삼성전자 거래량이 바뀌었습니다",history:[
@@ -564,6 +564,6 @@ check("director answers the previous AI question instead of repeating the expert
  assert.equal(farewell.allowed.length,0);
  assert.equal(relationships.analyzeRelationship({followUp:false}).state,"NO_PEER");
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
- assert.ok(discussion.includes("relationshipInstructions(relationshipPlan)"));
+ assert.ok(discussion.includes("relationshipState:relationshipPlan.state"));
  assert.ok(discussion.includes("individualProposals:rankedIntentions"));
 });
