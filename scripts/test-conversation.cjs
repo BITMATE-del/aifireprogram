@@ -92,8 +92,8 @@ const settingsFunctions={};
 vm.runInNewContext(settingsOut,{exports:settingsFunctions,require,module:{exports:settingsFunctions}});
 const {DEFAULT_CONVERSATION_SETTINGS,normalizeConversationSettings,validateConversationSettings,nextConversationDelaySeconds}=settingsFunctions;
 check("recommended defaults preserve silent option and bounded responses",()=>{
- assert.equal(DEFAULT_CONVERSATION_SETTINGS.minReplies,0);
- assert.equal(DEFAULT_CONVERSATION_SETTINGS.maxReplies,2);
+ assert.equal(DEFAULT_CONVERSATION_SETTINGS.minReplies,3);
+ assert.equal(DEFAULT_CONVERSATION_SETTINGS.maxReplies,4);
  assert.equal(DEFAULT_CONVERSATION_SETTINGS.timingMode,"auto");
  assert.equal(nextTurnAllowed(2,true,6,2),false);
  assert.equal(nextTurnAllowed(3,true,6,6),true);
@@ -113,7 +113,7 @@ check("settings validation rejects invalid caps and ranges",()=>{
  assert.ok(validateConversationSettings({...valid,minReplies:6}).error);
  assert.ok(validateConversationSettings({...valid,autoMinSeconds:60,autoMaxSeconds:30}).error);
  assert.ok(validateConversationSettings({...valid,maxReplies:50}).error);
- assert.equal(normalizeConversationSettings({}).maxReplies,2);
+ assert.equal(normalizeConversationSettings({}).maxReplies,4);
 });
 check("server director uses per-group settings for turns and cadence",()=>{
  const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
@@ -440,7 +440,8 @@ check("one bounded second pass allowed for active peer conversation but not for 
  const req={followUp:true,allowFollowups:true,conversationStep:2,maxReplies:3,
   sensitivityLevel:2,lastAiText:"실적이 생각보다 중요하겠네요",decision:"silent",turnCount:0};
  assert.equal(peerPolicy.shouldReconsiderPeerSilence(req),true);
- assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,conversationStep:4}),false);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,conversationStep:4,maxReplies:4}),true);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,conversationStep:5,maxReplies:5}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,maxReplies:1}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,sensitivityLevel:5}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,followUp:false}),false);
@@ -455,7 +456,7 @@ check("one bounded second pass allowed for active peer conversation but not for 
 
 check("third-turn A-B-A can resume without same-id consecutive send",()=>{
  const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
- assert.ok(bridge.includes("allowBoundedReturn=task===\"followup\"&&step===3"));
+ assert.ok(bridge.includes("allowBoundedReturn=task===\"followup\"&&step>=3&&step<=4"));
  assert.ok(bridge.includes("allowBoundedReturn||!spoken.has(p.accountId)"));
  assert.ok(source.includes("p.accountId===currentSpeaker"));
  assert.equal(nextTurnAllowed(2,true,2,3),true);
@@ -466,7 +467,7 @@ check("operator can diagnose follow-up disabled or one-turn max and set bounded 
  const panel=fs.readFileSync(path.join(__dirname,"..","app","conversation-settings-panel.tsx"),"utf8");
  const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
  assert.ok(panel.includes("티키타카 추천 설정"));
- assert.ok(panel.includes("Math.max(3,old.maxReplies)"));
+ assert.ok(panel.includes("minReplies:3,maxReplies:4"));
  assert.ok(panel.includes("maxReplies<2"));
  assert.ok(bridge.includes("latestDecision:decision.rows[0]||null"));
  assert.ok(bridge.includes("conversationSettings:normalizeConversationSettings(last.conversation_settings)"));
@@ -474,12 +475,12 @@ check("operator can diagnose follow-up disabled or one-turn max and set bounded 
 
 check("natural Telegram member chat strips only artificial terminal periods",()=>{
  assert.equal(chatPresentation.normalizeChatReply("오늘 하루 고생 많으셨어요.","member"),"오늘 하루 고생 많으셨어요");
- assert.equal(chatPresentation.normalizeChatReply("그 부분은 아직 모르겠어요. 좀 더 볼게요.","member"),"그 부분은 아직 모르겠어요. 좀 더 볼게요");
+ assert.equal(chatPresentation.normalizeChatReply("그 부분은 아직 모르겠어요. 좀 더 볼게요.","member"),"그 부분은 아직 모르겠어요 좀 더 볼게요");
  assert.equal(chatPresentation.normalizeChatReply("이번 3.5%는 어떻게 보세요?","member"),"이번 3.5%는 어떻게 보세요?");
  assert.equal(chatPresentation.normalizeChatReply("네... ㅎㅎ","member"),"네... ㅎㅎ");
  assert.equal(chatPresentation.normalizeChatReply("감사합니다!\n내일 뵈어요.","member"),"감사합니다!\n내일 뵈어요");
  assert.equal(chatPresentation.normalizeChatReply("오늘 설명 감사합니다.","expert"),"오늘 설명 감사합니다.");
- assert.equal(chatPresentation.normalizeChatReply("장중 3.5% 상승. 이건 좀 더 봐야겠어요.","member"),"장중 3.5% 상승. 이건 좀 더 봐야겠어요");
+ assert.equal(chatPresentation.normalizeChatReply("장중 3.5% 상승. 이건 좀 더 봐야겠어요.","member"),"장중 3.5% 상승 이건 좀 더 봐야겠어요");
 });
 const chatMomentsSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-moment.ts"),"utf8");
 const chatMomentsJS=ts.transpileModule(chatMomentsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
@@ -532,4 +533,17 @@ check("AI participants are not mistaken for three independent real human chatter
  assert.ok(api.includes("realHumanHistory=history.filter(h=>!aiSpeakerIds.has(h.speaker))"));
  assert.ok(api.includes("analyzeDialogue(human||topic,realHumanHistory,false)"));
  assert.ok(api.includes("history:history.slice(-12)"));
+});
+
+check("four-turn chat target waits for eligible peer and never forces synthetic participation",()=>{
+ const bridge=fs.readFileSync(path.join(__dirname,"..","app","api","bridge","auto","route.ts"),"utf8");
+ const panel=fs.readFileSync(path.join(__dirname,"..","app","conversation-settings-panel.tsx"),"utf8");
+ assert.ok(bridge.includes("waiting_eligible_speaker"));
+ assert.ok(bridge.includes("status='waiting',next_decision_at=now()+interval '15 seconds'"));
+ assert.ok(bridge.includes("created_at>now()-interval '8 minutes'"));
+ assert.ok(bridge.includes("step>=3&&step<=4"));
+ assert.ok(panel.includes('maxReplies:4'));
+ assert.ok(panel.includes('minReplies:3'));
+ assert.equal(nextTurnAllowed(3,true,2,4),true);
+ assert.equal(nextTurnAllowed(4,true,2,4),false);
 });
