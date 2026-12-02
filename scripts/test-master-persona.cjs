@@ -46,7 +46,7 @@ assert.ok(!workspaceSource.includes('setPersonas(prev=>[...prev.filter(p=>!p.id.
 assert.ok(workspaceSource.includes('accountTab==="individual"'));
 assert.ok(masterEditorSource.includes("마스터 프롬프트 저장"));
 assert.ok(individualEditorSource.includes("이 계정 프롬프트 저장"));
-assert.ok(discussionSource.includes("communityStyleNotes,"));
+assert.ok(discussionSource.includes("operatorText:communityStyleNotes"));
 console.log("PASS: master and individual prompt editing paths are separated");
 
 const detailedSource=fs.readFileSync(path.join(__dirname,"..","lib","master-detailed.ts"),"utf8");
@@ -60,9 +60,9 @@ const previousShort="# 마스터 대화 디렉터 운영 규칙\\n실제 회원�
 assert.equal(detailed.effectiveMasterPrompt(previousShort),detailed.MASTER_DETAILED_PROMPT);
 const custom="관리자 직접 작성: 사람 발언을 기다리세요.";
 assert.equal(detailed.effectiveMasterPrompt(custom),custom);
-assert.ok(discussionSource.includes("effectiveMasterPrompt"));
+assert.ok(discussionSource.includes("compileDirectorPrompt({"));
 assert.ok(discussionSource.includes("slice(0,18000)"));
-console.log("PASS: full master rules applied, short legacy default expanded, operator custom text preserved");
+console.log("PASS: saved original master templates remain available while v5 director compiles a concise operational prompt");
 
 const workerSource=fs.readFileSync(path.join(__dirname,"..","telegram-worker","worker.py"),"utf8");
 assert.ok(workerSource.includes("heartbeats=[heartbeat_group(connection,chat_id)"));
