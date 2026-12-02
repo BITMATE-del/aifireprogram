@@ -5,6 +5,7 @@
  */
 import {endingRegister} from "./persona-voice-fingerprint";
 import type {ConversationEvent} from "./conversation-event-policy";
+import {isBenignShortReaction} from "./conversation-corpus-profile";
 export type MessageQuality={
  score:number;pass:boolean;flags:string[];
  contextConnected:boolean;repeatRisk:boolean;personaDistinct:boolean;
@@ -44,14 +45,19 @@ export function assessMessageQuality(input:{
  const explicitReference=/그 부분|그건|그거|그렇게|저도|그러게요|맞아요|아까|말씀하신|그 얘기/.test(text);
  const social=/수고|감사|고생|내일 뵈|좋은 하루|좋은 저녁|안녕/.test(input.topic);
  const congratsContext=(input.eventKind==="CELEBRATION"||input.eventKind==="UNVERIFIED_GAIN_NOTICE")&&
-  /축하|고생|수고|응원|기쁘|따뜻|좋은s*결과/.test(text);
+  /축하|고생|수고|응원|기쁘|따뜻|좋은\s*결과/.test(text);
  const newsContext=input.eventKind==="NEWS_SHARE"&&
   /투자|규모|기업|데이터센터|기술|소식|계획|비용|자금|반도체|영향|전망|확인|지출/.test(text);
- const contextConnected=link||explicitReference||congratsContext||newsContext||
+ const naturalShort=isBenignShortReaction(text,anchor,input.eventKind||"OTHER");
+ const contextConnected=link||explicitReference||naturalShort||congratsContext||newsContext||
   social&&/감사|수고|고생|내일|안녕|잘 들/.test(text);
  if(!contextConnected){score-=input.followUp?28:17;flags.push("WEAK_CONTEXT")}
  if(input.role==="member"){
   if(text.length>105){score-=35;flags.push("OVERLONG_MEMBER")}
+  if(text.length>75&&text.length<=105){score-=8;flags.push("LONG_MEMBER_SOFT")}
+  // A source-derived short reaction is an ordinary conversational turn, not a
+  // failed technical analysis. It still has to avoid duplication and deception.
+  if(naturalShort&&text.length<=48)score=Math.min(100,score+8);
   if(/^(?:종합적으로|결론적으로|요약하자면|투자 판단에 있어|따라서|이러한 관점에서)/.test(text)){
    score-=40;flags.push("LECTURING_MEMBER");
   }
@@ -60,7 +66,7 @@ export function assessMessageQuality(input:{
    score-=13;flags.push("SAME_FORMAL_ENDING");
   }
  }
- if(/^(?:네+|맞아요|그렇군요|동감입니다|그러네요)[!~.\s]*$/u.test(text)){
+ if(/^(?:네+|맞아요|그렇군요|동감입니다|그러네요)[!~.\s]*$/u.test(text)&&!naturalShort){
   score-=40;flags.push("EMPTY_AGREEMENT");
  }
  if(/(?:제가|저는|저도|직접).{0,25}(?:매수했|매도했|수익났|손절했|벌었|보유 중)/.test(text)){
