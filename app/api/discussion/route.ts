@@ -192,6 +192,7 @@ export async function POST(req:NextRequest){
     "이전 엔진을 유지하면서 추가한 대화 흐름 판단 규칙:",
     flowRules,
     "각 계정은 관심사, 말투, 지난 발언을 바탕으로 자기 고유의 반응 동기를 평가합니다. 중앙 디렉터는 개별 제안을 조율하며 발언하지 않아도 됩니다. 점수는 발언 할당량이 아닙니다.",
+    relationshipInstructions(relationshipPlan),
     "모든 대화 모듈의 판단 우선순위를 통합한 최종 엔진 지침:",
     orchestrationRules,
     "실제 대화의 상황과 반응 목적에 맞춘 말투 지침:",
