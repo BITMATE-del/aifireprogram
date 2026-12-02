@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npm run test:conversation && npm run test:master-persona && npm run test:licensing && npm run test:hybrid-models && npm run test:deliberation-quality && npm run test:prompt-compiler-v5 && next build",
+    "build": "npm run test:conversation && npm run test:master-persona && npm run test:licensing && npm run test:hybrid-models && npm run test:deliberation-quality && npm run test:prompt-compiler-v5 && npm run test:conversation-events && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "test:conversation": "node scripts/test-conversation.cjs",
@@ -12,7 +12,8 @@
     "test:licensing": "node scripts/test-licensing.cjs",
     "test:hybrid-models": "node scripts/test-hybrid-models.cjs",
     "test:deliberation-quality": "node scripts/test-deliberation-quality.cjs",
-    "test:prompt-compiler-v5": "node scripts/test-prompt-compiler-v5.cjs"
+    "test:prompt-compiler-v5": "node scripts/test-prompt-compiler-v5.cjs",
+    "test:conversation-events": "node scripts/test-conversation-events.cjs"
   },
   "dependencies": {
     "next": "^15.3.0",
