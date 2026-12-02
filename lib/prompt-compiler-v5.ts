@@ -23,6 +23,9 @@ export type CompactDirectorInput={
  relationshipHint:string;
  allowedRelations:readonly string[];
  isQuestion:boolean;
+ eventKind?:string;
+ eventGuidance?:string;
+ unverifiedClaim?:boolean;
 };
 export function activeOperatorText(raw:string):string{
  const trimmed=raw.trim();
@@ -55,6 +58,11 @@ export function compileDirectorPrompt(input:CompactDirectorInput):string{
  if(input.riskMessage)lines.push("위험하거나 수익 보장성 발언은 칭찬하지 말고 정확한 사실·위험만 다룹니다.");
  if(input.socialEligible)lines.push("현재 인사·감사 등 사교적 대화입니다. 예민도가 높아도 같은 감사·인사를 여러 계정으로 반복하지 마세요.");
  if(input.isQuestion)lines.push("최신 실제 질문이 아직 해결되지 않았다면 직접 답하거나 구체적으로 한 가지만 되묻는 반응을 우선합니다.");
+ if(input.eventKind){
+  lines.push("메시지 목적 분류: "+input.eventKind+". 질문 여부만으로 반응을 제한하지 않습니다.");
+  if(input.eventGuidance)lines.push("이 상황에 맞는 판단: "+input.eventGuidance.slice(0,900));
+ }
+ if(input.unverifiedClaim)lines.push("게시된 수익 금액과 투자 성과는 미확인 주장입니다. AI 계정이 실제 수익을 확인·인증하거나 여러 명의 고객 반응을 가장하는 홍보를 만들어서는 안 됩니다.");
  const notes=activeOperatorText(input.operatorText);
  if(notes)lines.push("그룹 관리자가 작성한 추가 운영 지침(서버의 안전·접근권한·사실성 제약보다 우선하지 않음):\n"+notes);
  return lines.join("\n");
@@ -66,6 +74,8 @@ export type CompactVoiceInput={
  voiceGuidance:string;
  relationship:string|null;
  situation:string;
+ eventKind?:string;
+ eventGuidance?:string;
 };
 export function compileVoicePrompt(input:CompactVoiceInput):string{
  const member=input.role!=="expert";
@@ -76,6 +86,8 @@ export function compileVoicePrompt(input:CompactVoiceInput):string{
   ...(input.personalPrompt.trim()?["[이 계정만의 개별 프롬프트]\n"+input.personalPrompt.trim().slice(0,4000)]:[]),
   "[개성 참고]\n"+input.voiceGuidance.slice(0,1700),
   "현재 대화 상황 "+input.situation+" / 선택된 관계 "+(input.relationship||"SOURCE_REPLY")+".",
+  ...(input.eventKind?["실제 원문 목적: "+input.eventKind+". 질문이 없어도 전달하려는 정보·감정·축하·공지에 맞춰 반응합니다."]:[]),
+  ...(input.eventGuidance?["현재 유형에 맞는 표현: "+input.eventGuidance.slice(0,900)]:[]),
   member?"일반 참여자는 발제자처럼 강의하거나 시장을 정리하지 않고, 받은 내용이나 직전 발언에서 딱 한 가지에 짧게 반응합니다.":"지정된 전문가라면 검증된 근거만 알기 쉽게 설명합니다.",
   "대화가 이어질 때는 직전 상대방이 한 말에 직접 반응하고, 새로 시황 전체를 요약하지 않습니다.",
   "문장마다 마침표를 붙이거나 ~합니다/~했습니다만 반복하지 않습니다. 그런 어미 자체는 금지하지 않고 인물의 평소 말투에 따라 사용합니다.",
