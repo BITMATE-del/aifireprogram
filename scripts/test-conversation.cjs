@@ -284,7 +284,7 @@ const followupSource=fs.readFileSync(path.join(__dirname,"..","lib","followup-di
 const followupCompiled=ts.transpileModule(followupSource,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
 const followup={};vm.runInNewContext(followupCompiled,{exports:followup,module:{exports:followup}});
 check("follow-up can reply to original message or previous AI with purposeful acknowledgment",()=>{
- for(const mode of ["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"]){
+ for(const mode of ["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_ANSWER","PEER_DIFFERENT_VIEW"]){
   assert.equal(followup.isFollowupRelation(mode),true);
  }
  assert.equal(followup.isFollowupRelation("FAKE_RELATION"),false);
@@ -494,7 +494,7 @@ check("natural style switches with actual social situation, not identical praise
  assert.ok(chatMoments.chatMomentPrompt("CASUAL").includes("일상"));
  const route=fs.readFileSync(path.join(__dirname,"..","app/api/discussion/route.ts"),"utf8");
  assert.ok(route.includes("const chatMoment=classifyChatMoment("));
- assert.ok(route.includes("followupRelation:parsed.followupRelation,flowPlan,dialogueDirective,chatMoment,socialStyle"));
+ assert.ok(route.includes("followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,dialogueDirective,chatMoment,socialStyle"));
  assert.ok(route.includes("recentMessages:history.slice(-5),chatMoment,socialStyle"));
 });
 
@@ -546,4 +546,24 @@ check("four-turn chat target waits for eligible peer and never forces synthetic 
  assert.ok(panel.includes('minReplies:3'));
  assert.equal(nextTurnAllowed(3,true,2,4),true);
  assert.equal(nextTurnAllowed(4,true,2,4),false);
+});
+
+const relationshipSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-relationships.ts"),"utf8");
+const relationshipJS=ts.transpileModule(relationshipSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
+const relationships={};vm.runInNewContext(relationshipJS,{exports:relationships,module:{exports:relationships}});
+check("director answers the previous AI question instead of repeating the expert source",()=>{
+ const first=relationships.analyzeRelationship({previousText:"두산퓨얼셀 거래량이 더 늘어야 할까요?",followUp:true});
+ assert.equal(first.state,"OPEN_QUESTION");
+ assert.equal(first.preferred,"PEER_ANSWER");
+ assert.equal(first.allowed.includes("PEER_ANSWER"),true);
+ const opinion=relationships.analyzeRelationship({previousText:"수급은 조금 더 봐야겠어요",followUp:true});
+ assert.equal(opinion.state,"OPEN_OPINION");
+ assert.equal(opinion.preferred,"PEER_ACK");
+ const farewell=relationships.analyzeRelationship({previousText:"오늘도 수고하셨어요 내일 뵙겠습니다",followUp:true});
+ assert.equal(farewell.state,"CLOSING");
+ assert.equal(farewell.allowed.length,0);
+ assert.equal(relationships.analyzeRelationship({followUp:false}).state,"NO_PEER");
+ const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
+ assert.ok(discussion.includes("relationshipInstructions(relationshipPlan)"));
+ assert.ok(discussion.includes("individualProposals:rankedIntentions"));
 });
