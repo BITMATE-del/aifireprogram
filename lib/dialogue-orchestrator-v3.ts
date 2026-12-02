@@ -13,7 +13,7 @@ export type DialogueDirective={
  phase:FlowPlan["phase"];
  preferredTarget:FlowPlan["target"];
  replyStyle:"LISTENER_SHORT"|"FACTUAL_ANSWER"|"CAUTIOUS_RISK"|"EXPERT_ONLY";
- allowedRelations:ReadonlyArray<"SOURCE_REPLY"|"PEER_ACK"|"PEER_QUESTION"|"PEER_DIFFERENT_VIEW">;
+ allowedRelations:ReadonlyArray<"SOURCE_REPLY"|"PEER_ACK"|"PEER_QUESTION"|"PEER_ANSWER"|"PEER_DIFFERENT_VIEW">;
  reason:string;
 };
 export function assembleDialogueDirective(
@@ -25,7 +25,7 @@ export function assembleDialogueDirective(
  if(analysis.kind==="risk")return {...base,priority:"HUMAN_FIRST",replyStyle:"CAUTIOUS_RISK",
   allowedRelations:["SOURCE_REPLY"] as const,reason:"위험한 금융 발언에는 근거 없는 동조와 성과 암시를 금지합니다."};
  if(isFollowup&&settings.allowFollowups)return {...base,priority:"TOPIC_FOLLOWUP",replyStyle:"LISTENER_SHORT",
-  allowedRelations:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"] as const,
+  allowedRelations:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_ANSWER","PEER_DIFFERENT_VIEW"] as const,
   reason:"앞선 참여자가 실제로 한 말에서 이어갈 구체적 연결점을 찾습니다. 뉴스/분석을 새로 제공하지 않아도 자연스러운 호응이나 되묻기는 가치가 있습니다. 근거 없는 맞장구는 제외합니다."};
  if(analysis.hasUnansweredQuestion)return {...base,priority:"QUESTION_FIRST",replyStyle:"FACTUAL_ANSWER",
   allowedRelations:["SOURCE_REPLY","PEER_QUESTION"] as const,
