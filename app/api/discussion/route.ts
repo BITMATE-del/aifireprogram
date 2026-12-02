@@ -398,7 +398,8 @@ export async function POST(req:NextRequest){
    }
    parsed={...parsed,turns:voiced};
   }
-  let rejectedSpeaker=0,rejectedRepeat=0,rejectedEmpty=0,rejectedRole=0;
+  let rejectedSpeaker=0,rejectedRepeat=0,rejectedEmpty=0,rejectedRole=0,rejectedQuality=0;
+  const qualityReports:{score:number;pass:boolean;flags:string[];contextConnected:boolean;personaDistinct:boolean}[]=[];
   const rawTurns=directorMode&&parsed.decision==="silent"?[]:Array.isArray(parsed.turns)?parsed.turns:[];
   const polishedTurns=await Promise.all(rawTurns.slice(0,directorMode?1:3).map(async t=>{
     const item=t as {speakerId?:unknown;speaker?:unknown;name?:unknown;text?:unknown;message?:unknown;content?:unknown;intent?:unknown}|null;
@@ -469,6 +470,14 @@ export async function POST(req:NextRequest){
     seen.add(normalize(message));
     const intent=str(reply.intent,40);
     const safeIntent=["INFORM","QUESTION","CLARIFY","AGREE_WITH_REASON","DISAGREE_WITH_REASON","ANSWER","ACKNOWLEDGE"].includes(intent)?intent:"ANSWER";
+    const quality=assessMessageQuality({
+     text:message,topic:human||topic,
+     previousAiText:followUp?str(input?.lastAiTurn?.text,600):undefined,
+     recentTexts,role:matching.participationRole==="expert"?"expert":"member",
+     followUp,intent:safeIntent,motivation:accountProposal.get(matching.accountId)?.motive
+    });
+    qualityReports.push(quality);
+    if(!quality.pass){rejectedQuality++;return [];}
     return [{speakerId:matching.id,speaker:matching.name,text:message,intent:safeIntent}];
   });
   const relevanceScore=typeof parsed.relevanceScore==="number"&&Number.isFinite(parsed.relevanceScore)
@@ -482,15 +491,16 @@ export async function POST(req:NextRequest){
     notice:"설정한 예민도 기준에 따라 발언을 생략했습니다."},{headers:{"Cache-Control":"no-store"}});
   }
   if(!turns.length){
-    const reason=directorMode&&parsed.decision==="silent"?"DIRECTOR_SILENT":rawTurns.length===0?"MODEL_NO_TURNS":rejectedSpeaker?"UNKNOWN_SPEAKER":rejectedRole?"MEMBER_PRESENTER_VOICE":rejectedRepeat?"DUPLICATE_TURNS":"EMPTY_TURNS";
+    const reason=directorMode&&parsed.decision==="silent"?"DIRECTOR_SILENT":rawTurns.length===0?"MODEL_NO_TURNS":rejectedSpeaker?"UNKNOWN_SPEAKER":rejectedRole?"MEMBER_PRESENTER_VOICE":rejectedRepeat?"DUPLICATE_TURNS":rejectedQuality?"LOW_DIALOGUE_QUALITY":"EMPTY_TURNS";
     const notice=reason==="DIRECTOR_SILENT"?"대화 디렉터가 이번 대화를 관망하기로 했습니다.":reason==="MODEL_NO_TURNS"
       ?"AI가 추가 발언이 필요하지 않다고 판단했습니다. 질문이라면 성격 설정이나 질문 내용을 확인해 주세요."
       :reason==="UNKNOWN_SPEAKER"?"AI가 답변을 생성했지만 발언자 식별에 실패했습니다. 다시 생성해 보세요."
       :reason==="MEMBER_PRESENTER_VOICE"?"일반 참여자 메시지가 전문가 해설문 형태라 제외됐습니다."
       :reason==="DUPLICATE_TURNS"?"생성된 반응이 이전 대화와 동일해 제외됐습니다."
+      :reason==="LOW_DIALOGUE_QUALITY"?"발언의 역할·대화 연결성·반복 위험 평가에서 제외했습니다."
       :"AI가 빈 발언을 반환해 제외됐습니다.";
-    console.info("AI discussion filtered", {reason,returned:rawTurns.length,rejectedSpeaker,rejectedRepeat,rejectedEmpty,rejectedRole});
-    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),notice},{headers:{"Cache-Control":"no-store"}});
+    console.info("AI discussion filtered", {reason,returned:rawTurns.length,rejectedSpeaker,rejectedRepeat,rejectedEmpty,rejectedRole,rejectedQuality,quality:qualityReports[0]||null});
+    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],reason,decision:"silent",decisionReason:str(parsed.reason,180)||notice,relevanceScore,memorySummary:str(parsed.memorySummary,500),quality:qualityReports[0]||null,notice},{headers:{"Cache-Control":"no-store"}});
   }
   const followupRelation=followUp?(isFollowupRelation(parsed.followupRelation)?parsed.followupRelation:"SOURCE_REPLY"):null;
   if(followupRelation&&(!followupIsSubstantive(turns[0].text,followupRelation))){
