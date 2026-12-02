@@ -152,7 +152,7 @@ export async function POST(req:NextRequest){
   const description=compileDirectorPrompt({
    operatorText:communityStyleNotes,
    sensitivity:runtimeSettings.sensitivityLevel,
-   minimumTarget:runtimeSettings.minReplies,maxTurns:runtimeSettings.maxReplies,
+   minimumTarget:runtimeSettings.minReplies,maxTurns:runtimeSettings.maxReplies,conversationStep,
    followUp,activeHumanConversation:dialogueAnalysis.memberConversationActive,
    socialEligible:socialReplyEligible,riskMessage:dialogueAnalysis.kind==="risk",
    flowPhase:flowPlan.phase,relationshipState:relationshipPlan.state,
