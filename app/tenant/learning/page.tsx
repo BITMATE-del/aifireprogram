@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import "../workspace.css";
+import "../../workspace.css";
 
 type Group={id:string;name:string};
 type Stats={periodDays:number;totalSessions:number;oneTurnSessions:number;threePlusSessions:number;fourPlusSessions:number;delivered:number;failed:number;directorSilent:number;qualityRejected:number;eligibleMissing:number};
