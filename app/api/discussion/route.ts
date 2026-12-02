@@ -359,7 +359,7 @@ export async function POST(req:NextRequest){
             {role:"user",content:JSON.stringify({expertMessage:human||topic,originalDraft:original,
               personaName:matching.name,personaPrompt:matching.prompt.slice(0,1500),
               voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),lastRegisters:history.slice(-6).map(x=>endingRegister(x.text)),
-              recentMessages:history.slice(-5),chatMoment,socialStyle})}
+              recentMessages:history.slice(-5),chatMoment})}
           ]
         }),signal:AbortSignal.timeout(12000),cache:"no-store"
       });
