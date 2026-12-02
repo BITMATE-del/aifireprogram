@@ -197,10 +197,9 @@ export async function GET(req:NextRequest){
   const alreadyInConversation=await db.query(`SELECT DISTINCT account_id FROM moment_group_outbox
     WHERE conversation_session_id=$1 AND source_type='auto' AND status IN ('pending','sending','sent')`,[session.id]);
   const spoken=new Set(alreadyInConversation.rows.map((x:{account_id:string})=>x.account_id));
-  // Permit one bounded A-B-A exchange on turn 3 if a previous speaker can
-  // answer a direct follow-up. Never allow the same speaker back-to-back.
-  // Beyond turn 3 we continue to require as-yet-unused identities.
-  const allowBoundedReturn=task==="followup"&&step===3;
+  // Permit bounded A-B-A-B up to four turns when the conversation merits it.
+  // Same-account consecutive sends and configured limits remain enforced.
+  const allowBoundedReturn=task==="followup"&&step>=3&&step<=4;
   const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step)
    .filter(p=>allowBoundedReturn||!spoken.has(p.accountId));
   if(!candidates.length){
