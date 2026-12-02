@@ -40,7 +40,7 @@ check("exact repeats still cannot be sent regardless of context",()=>{
 });
 check("source-derived short voice and actual peer continuation reach the model",()=>{
  const s=prompts.compileVoicePrompt({name:"관찰자",role:"member",personalPrompt:"",voiceGuidance:"짧게",relationship:"PEER_ACK",situation:"MARKET_REACTION"});
- assert.ok(s.includes("37자"));
+ assert.ok(s.includes("12자"));
  assert.ok(s.includes("3~40자"));
  const r=prompts.compileDirectorPrompt({operatorText:"",sensitivity:5,minimumTarget:3,maxTurns:4,followUp:true,activeHumanConversation:false,socialEligible:false,
   riskMessage:false,flowPhase:"DEVELOP",relationshipState:"OPEN_OPINION",relationshipHint:"직전 의견을 받음",allowedRelations:["PEER_ACK"],isQuestion:false});
