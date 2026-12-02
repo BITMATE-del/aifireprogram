@@ -118,15 +118,9 @@ export async function POST(req:NextRequest){
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
   const chatMoment=classifyChatMoment(human||topic,history.slice(-2).map(x=>x.text).join(" "));
   const eventPlan=classifyConversationEvent(human||topic);
-  // A financial success notice may merit one neutral social acknowledgement,
-  // but automated multi-account congratulations would wrongly amplify an
-  // unverified return as social proof.
-  if(followUp&&eventPlan.kind==="UNVERIFIED_GAIN_NOTICE"){
-   return NextResponse.json({mode:"ai",turns:[],decision:"silent",reason:"UNVERIFIED_GAIN_NO_FOLLOWUP",
-    decisionReason:"수익 인증을 검증할 수 없어 여러 AI의 연속 축하나 성공담 확산을 제한했습니다.",
-    flowPhase:flowPlan.phase,flowTarget:flowPlan.target,memorySummary:""},
-    {headers:{"Cache-Control":"no-store"}});
-  }
+  // Conversation duration is controlled by group turn caps, peer relevance,
+  // deduplication and account labeling, not by an arbitrary event-specific
+  // maximum of one reply. Claim verification remains separately enforced.
   const socialReplyEligible=shouldConsiderSocialReply({sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,kind:dialogueAnalysis.kind,moment:chatMoment,message:human||topic})||(!followUp&&runtimeSettings.sensitivityLevel<=5&&eventPlan.socialEngagement);
   // An explicit sign-off is not a market analysis requiring a synthetic
   // farewell. Respect genuine questions by classifying them before closing.
