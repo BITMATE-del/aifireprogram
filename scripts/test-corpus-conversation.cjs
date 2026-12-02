@@ -12,9 +12,9 @@ const master=load("lib/master-detailed.ts");
 const prompts=load("lib/prompt-compiler-v5.ts",{"./master-detailed":master,"./conversation-corpus-profile":corpus});
 let count=0;const check=(title,fn)=>{fn();count++;console.log("PASS",title)};
 check("uploaded Telegram corpus priors encode verified message-length statistics",()=>{
- assert.equal(corpus.CORPUS_BEHAVIOR_PROFILE.memberMedianChars,37);
+ assert.equal(corpus.CORPUS_BEHAVIOR_PROFILE.memberMedianChars,12);
  assert.equal(corpus.CORPUS_BEHAVIOR_PROFILE.presenterMedianChars,58);
- assert.ok(corpus.conversationalLengthHint("member").includes("37자"));
+ assert.ok(corpus.conversationalLengthHint("member").includes("12자"));
 });
 check("human-like short response matches actual market and social contexts",()=>{
  const cases=[
@@ -41,7 +41,7 @@ check("exact repeats still cannot be sent regardless of context",()=>{
 check("source-derived short voice and actual peer continuation reach the model",()=>{
  const s=prompts.compileVoicePrompt({name:"관찰자",role:"member",personalPrompt:"",voiceGuidance:"짧게",relationship:"PEER_ACK",situation:"MARKET_REACTION"});
  assert.ok(s.includes("37자"));
- assert.ok(s.includes("6~48자"));
+ assert.ok(s.includes("3~40자"));
  const r=prompts.compileDirectorPrompt({operatorText:"",sensitivity:5,minimumTarget:3,maxTurns:4,followUp:true,activeHumanConversation:false,socialEligible:false,
   riskMessage:false,flowPhase:"DEVELOP",relationshipState:"OPEN_OPINION",relationshipHint:"직전 의견을 받음",allowedRelations:["PEER_ACK"],isQuestion:false});
  assert.ok(r.includes("반드시 새로운 시세 정보나 질문이 필요하지 않습니다"));
