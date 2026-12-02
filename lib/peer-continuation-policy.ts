@@ -9,6 +9,8 @@ export function peerSensitivityThreshold(level:number,initialThreshold:number):n
  if(level<=2)return Math.max(10,initialThreshold-9);
  if(level===3)return Math.max(15,initialThreshold-7);
  if(level===4)return Math.max(25,initialThreshold-4);
+ // Contextual dialogue is useful even without novel financial information.
+ if(level<=7)return Math.max(25,initialThreshold-6);
  return initialThreshold;
 }
 export function shouldReconsiderPeerSilence(input:{
@@ -16,8 +18,8 @@ export function shouldReconsiderPeerSilence(input:{
  sensitivityLevel:number;lastAiText:string;decision:unknown;turnCount:number;
 }):boolean{
  return input.followUp&&input.allowFollowups&&input.conversationStep>=2
-  &&input.conversationStep<=Math.min(input.maxReplies,4)
-  &&input.sensitivityLevel<=3&&input.lastAiText.trim().length>=8
+  &&input.conversationStep<=input.maxReplies
+  &&input.sensitivityLevel<=7&&input.lastAiText.trim().length>=2
   &&input.turnCount===0&&(input.decision==="silent"||input.decision==="reply"||input.decision===undefined);
 }
 export const PEER_DIALOGUE_RULES=[
