@@ -20,7 +20,9 @@ export function isFollowupRelation(value:unknown):value is FollowupRelation{
 export function followupIsSubstantive(text:string,relation:FollowupRelation):boolean{
  const t=text.replace(/\s+/g," ").trim();
  if(!t||t.length>350)return false;
- if(/^(?:네+|맞아요|맞습니다|동감입니다|그렇군요|그러네요|감사합니다|ㅎㅎ+|ㅋㅋ+)[.!~ ]*$/.test(t))return false;
+ // Brief agreement or thanks are legitimate Telegram turns when contextual;
+ // final validation checks the actual source, recent repeats and safety.
+ if(/^(?:ㅎㅎ+|ㅋㅋ+|ㅠㅠ+|ㅜㅜ+)[.!~ ]*$/.test(t))return false;
  if(relation==="PEER_QUESTION"&&!/[?？]|(?:까요|나요|습니까|어떤|왜 |어떻게)/.test(t))return false;
  return true;
 }
