@@ -44,7 +44,7 @@ export function normalizeChatReply(input:string,role:ChatPresentationRole):strin
  if(role==="member"){
   // Remove only mechanical single terminal full stops. Keep interior periods
   // (including decimal prices), ellipses, questions, exclamations and markdown.
-  text=text.split("\n").map(line=>line.replace(/(?<=[가-힣A-Za-z0-9)\]」])\.(?!\.)$/u,"")).join("\n");
+  text=text.split("\n").map(line=>line.replace(/([가-힣])\.(?=\s+[가-힣]|$)/gu,"$1").replace(/(?<=[A-Za-z0-9)\]」])\.(?!\.)$/u,"")).join("\n");
  }
  return text;
 }
