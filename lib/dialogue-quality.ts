@@ -65,7 +65,7 @@ export function assessMessageQuality(input:{
  }
  const personaDistinct=!flags.includes("SAME_FORMAL_ENDING")&&!repeatRisk;
  score=Math.max(0,Math.min(100,Math.round(score)));
- return {score,pass:score>=52&&!flags.some(f=>["REPEATED_TEXT","LECTURING_MEMBER","UNVERIFIED_PERSONAL_TRADING","UNSUPPORTED_PROFIT_CLAIM"].includes(f)),
+ return {score,pass:score>=52&&!flags.some(f=>["REPEATED_TEXT","LECTURING_MEMBER","EMPTY_AGREEMENT","UNVERIFIED_PERSONAL_TRADING","UNSUPPORTED_PROFIT_CLAIM"].includes(f)),
   flags,contextConnected,repeatRisk,personaDistinct};
 }
 export function aggregateQuality(records:MessageQuality[]){
