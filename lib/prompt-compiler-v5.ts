@@ -8,6 +8,7 @@
  * is never delegated to model instructions.
  */
 import {MASTER_DETAILED_PROMPT,isLegacyCompactMaster} from "./master-detailed";
+import {conversationalLengthHint,conversationRhythmHint} from "./conversation-corpus-profile";
 
 export type CompactDirectorInput={
  operatorText:string;
@@ -48,6 +49,7 @@ export function compileDirectorPrompt(input:CompactDirectorInput):string{
   "AI 계정이라는 사실은 그룹/프로필에 명확히 표시하며 실제 회원의 신원이나 실거래 경험을 사칭하지 않습니다.",
   "실질적 후속이 없으면 silent. 최소 반응 수를 무리하게 채우지 않습니다. 짧은 맥락 있는 인사·호응도 가치가 있을 수 있습니다.",
   "relevanceScore는 새로운 정보의 양만이 아니라 문맥에 맞는 짧은 질문·호응·의견 교환·인사 등 대화에 실제로 도움이 되는지도 반영합니다. 질문표가 없어도 정보 공유나 격려에 반응할 가치가 있으면 점수를 낮게 매기지 않습니다.",
+  conversationRhythmHint(input.followUp),
   "판단 근거(reason)는 운영자가 이해할 수 있는 짧은 한국어로 설명하고 memorySummary는 이미 확인된 대화 사실만 400자 이내로 요약합니다.",
   "JSON 객체만 반환: {\"decision\":\"silent|reply\",\"reason\":\"판단 근거\",\"memorySummary\":\"대화 요약\",\"relevanceScore\":50,\"followupRelation\":\"SOURCE_REPLY|PEER_ACK|PEER_QUESTION|PEER_ANSWER|PEER_DIFFERENT_VIEW\",\"turns\":[{\"speakerId\":\"P1\",\"intent\":\"ANSWER\",\"text\":\"의도 참고용 짧은 초안\"}]}",
   "silent이면 turns=[]이고 reply여도 1턴만 출력합니다. intent는 INFORM / QUESTION / CLARIFY / AGREE_WITH_REASON / DISAGREE_WITH_REASON / ANSWER / ACKNOWLEDGE 중 하나여야 합니다."
@@ -90,10 +92,11 @@ export function compileVoicePrompt(input:CompactVoiceInput):string{
   ...(input.eventKind?["실제 원문 목적: "+input.eventKind+". 질문이 없어도 전달하려는 정보·감정·축하·공지에 맞춰 반응합니다."]:[]),
   ...(input.eventGuidance?["현재 유형에 맞는 표현: "+input.eventGuidance.slice(0,900)]:[]),
   member?"일반 참여자는 발제자처럼 강의하거나 시장을 정리하지 않고, 받은 내용이나 직전 발언에서 딱 한 가지에 짧게 반응합니다.":"지정된 전문가라면 검증된 근거만 알기 쉽게 설명합니다.",
+  conversationalLengthHint(member?"member":"expert"),
   "대화가 이어질 때는 직전 상대방이 한 말에 직접 반응하고, 새로 시황 전체를 요약하지 않습니다.",
   "문장마다 마침표를 붙이거나 ~합니다/~했습니다만 반복하지 않습니다. 그런 어미 자체는 금지하지 않고 인물의 평소 말투에 따라 사용합니다.",
   "모든 계정에 같은 감사·공감·질문 표현을 배분하지 않습니다. ㅎㅎ, ㅠㅠ, 물음표는 상황에 어울릴 때만 쓰고 기계적인 오타는 넣지 않습니다.",
   "다른 계정의 경험을 자기 경험으로 말하지 않습니다. 없는 매매·보유·수익·뉴스·실시간 시세를 만들지 않고, AI 참여 표시를 숨기거나 사람 신원을 사칭하지 않습니다.",
-  "의미 있게 이어갈 내용이 없으면 text를 빈 문자열로 반환합니다."
+  "짧은 공감이나 감정 표현도 실제 대화에서는 하나의 완전한 반응이 됩니다. 모든 반응을 인사이트와 질문으로 포장하지 않습니다. 무관한 내용일 때만 빈 문자열을 반환합니다."
  ].join("\n");
 }
