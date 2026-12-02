@@ -421,11 +421,16 @@ export async function POST(req:NextRequest){
   });
   const relevanceScore=typeof parsed.relevanceScore==="number"&&Number.isFinite(parsed.relevanceScore)
    ?Math.max(0,Math.min(100,Math.round(parsed.relevanceScore))):50;
-  const effectiveThreshold=followUp?peerSensitivityThreshold(runtimeSettings.sensitivityLevel,sensitivityMinScore(runtimeSettings.sensitivityLevel)):sensitivityMinScore(runtimeSettings.sensitivityLevel);
+  const rawThreshold=followUp?peerSensitivityThreshold(runtimeSettings.sensitivityLevel,sensitivityMinScore(runtimeSettings.sensitivityLevel)):sensitivityMinScore(runtimeSettings.sensitivityLevel);
+  // Social/contextual value need not entail new market facts. Preserve the
+  // sensitivity slider, but avoid an information-only threshold rejecting
+  // genuine news reactions and neutral acknowledgements at levels 1–5.
+  const effectiveThreshold=!followUp&&eventPlan.socialEngagement&&runtimeSettings.sensitivityLevel<=5
+   ?Math.min(rawThreshold,sensitivityMinScore(Math.max(1,runtimeSettings.sensitivityLevel-2))):rawThreshold;
   if(directorMode&&turns.length&&relevanceScore<effectiveThreshold){
    const required=effectiveThreshold;
    return NextResponse.json({mode:"ai",flowPhase:flowPlan.phase,flowTarget:flowPlan.target,turns:[],decision:"silent",reason:"SENSITIVITY_FILTER",
-    decisionReason:`반응 예민도 ${runtimeSettings.sensitivityLevel}단계: 정보 가치 ${relevanceScore}점 / 기준 ${required}점으로 관망`,
+    decisionReason:`반응 예민도 ${runtimeSettings.sensitivityLevel}단계: 대화 연결 가치 ${relevanceScore}점 / 기준 ${required}점으로 관망`,
     relevanceScore,memorySummary:str(parsed.memorySummary,500),
     notice:"설정한 예민도 기준에 따라 발언을 생략했습니다."},{headers:{"Cache-Control":"no-store"}});
   }
