@@ -518,7 +518,7 @@ check("sensitive mode recognizes real greetings and farewell as possible one-tur
 check("close signs remain silent by default but responsive setting may evaluate one greeting",()=>{
  const api=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
  assert.ok(api.includes('&&!socialReplyEligible){'));
- assert.ok(api.includes('||reconsiderSocial){'));
+ assert.ok(api.includes('||reconsiderSocial||reconsiderEvent){'));
  assert.ok(api.includes("socialEligible:socialReplyEligible"));
  const flowSource=fs.readFileSync(path.join(__dirname,"..","lib","conversation-flow-planner.ts"),"utf8");
  assert.ok(flowSource.includes("shouldAvoidArtificialContinuation:closing"));
