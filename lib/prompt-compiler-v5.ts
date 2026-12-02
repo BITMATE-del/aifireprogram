@@ -15,6 +15,7 @@ export type CompactDirectorInput={
  sensitivity:number;
  maxTurns:number;
  minimumTarget:number;
+ conversationStep?:number;
  followUp:boolean;
  activeHumanConversation:boolean;
  socialEligible:boolean;
@@ -55,6 +56,10 @@ export function compileDirectorPrompt(input:CompactDirectorInput):string{
   "silent이면 turns=[]이고 reply여도 1턴만 출력합니다. intent는 INFORM / QUESTION / CLARIFY / AGREE_WITH_REASON / DISAGREE_WITH_REASON / ANSWER / ACKNOWLEDGE 중 하나여야 합니다."
  ];
  lines.push("현재 설정: 예민도 "+input.sensitivity+"/10, 최소 참여 목표 "+input.minimumTarget+"회, 최대 "+input.maxTurns+"회, 후속 "+(input.followUp?"예":"아니오")+".");
+ if(input.followUp&&(input.conversationStep||0)<=input.minimumTarget){
+  lines.push("이 그룹은 후속 대화 목표가 "+input.minimumTarget+"턴입니다. 현재 차례는 "+(input.conversationStep||2)+"턴입니다. 직접 답변·짧은 호응·자연스러운 의견 한마디를 적극적으로 검토하세요. 새 시장 정보를 제시할 필요는 없습니다. 이미 다른 AI가 말한 맥락을 읽고 이어갈 여지가 없을 때만 침묵합니다. 숫자를 채우기 위한 가짜 대화는 만들지 않습니다.");
+ }
+
  lines.push("현재 맥락: "+input.flowPhase+", 관계 "+input.relationshipState+", 의미 "+input.relationshipHint.slice(0,250)+".");
  lines.push("허용 관계: "+input.allowedRelations.join(", ")+".");
  if(input.activeHumanConversation)lines.push("현재 실제 사람들 간의 대화가 이어집니다. 사람이 주도하도록 발언을 최소화하세요.");
