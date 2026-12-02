@@ -17,6 +17,8 @@ import {peerSensitivityThreshold,shouldReconsiderPeerSilence,PEER_DIALOGUE_RULES
 import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
 import {classifyChatMoment,chatMomentPrompt} from "../../../lib/conversation-moment";
 import {shouldConsiderSocialReply,shouldReconsiderSocialSilence,SOCIAL_DECISION_RULES} from "../../../lib/social-reaction-policy";
+import {deliberateForPersonas,compactReactionProposals} from "../../../lib/persona-deliberation";
+import {assessMessageQuality} from "../../../lib/dialogue-quality";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -132,6 +134,13 @@ export async function POST(req:NextRequest){
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
     participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,voiceGuidance:personaVoicePrompt(p,voices[i]),activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
   const idFromSlot=new Map(roster.map((p,i)=>[p.speakerId,speakers[i]]));
+  const individualProposals=deliberateForPersonas({
+   personas:speakers,source:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,
+   followUp,conversationStep,
+   priorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,20):[]
+  });
+  const accountProposal=new Map(individualProposals.map(p=>[p.accountId,p]));
+  const rankedIntentions=compactReactionProposals(individualProposals,speakers);
   const directorInstructions=directorMode?[
     "모든 메시지에 반응할 필요는 없습니다. 전체 문맥을 먼저 읽고 정말 도움이 될 때만 decision=reply로 판단합니다.",
     socialReplyEligible?"실제 인사·마무리 글입니다. 적극 반응 설정이므로 시황 분석 정보가 없다는 이유만으로 무조건 침묵하지 마세요. 한 명의 짧고 자연스러운 인사가 의미 있는지 평가하고 필요 없으면 침묵하세요.":"이미 답이 나온 질문, 내용 없는 감탄, 실제 회원 간 충분한 대화에는 decision=silent를 우선합니다.",
@@ -157,7 +166,7 @@ export async function POST(req:NextRequest){
      "이미 실제 회원끼리 유용한 답을 주고받았거나 동일 내용을 AI가 말했다면 적극 반응 모드라도 침묵합니다."
     ]:[]),
     `발언 후보의 대화 가치 relevanceScore를 0~100 정수로 평가합니다. 초기 응답은 정보 가치, 후속은 직전 참여자의 구체적인 발언에 대한 자연스러운 연결 가치를 평가하세요. 기준은 ${followUp?peerSensitivityThreshold(runtimeSettings.sensitivityLevel,sensitivityMinScore(runtimeSettings.sensitivityLevel)):sensitivityMinScore(runtimeSettings.sensitivityLevel)}점입니다. 근거 없는 반복은 감점하고 발언이 없을 때는 turns=[]로 반환합니다.`,
-    "응답의 목적은 정보를 보태거나 질문을 명확히 하는 것입니다. 대화를 억지로 지속하거나 질문으로 끝내려 하지 않습니다.",
+    "응답 목적은 정보 보완이나 질문뿐 아니라 직전 생각에 구체적으로 연결된 호응·다른 관점도 포함합니다. 숫자를 채우기 위해 발언하거나 억지로 질문하지는 않습니다.",
     "인간의 대화 주도권을 우선합니다. 일반 참여자의 대화는 대체로 5~30자에 가깝게 짧고, 실제 논점이 있을 때만 늘립니다. 전문가는 설명이 길어질 때 실제 개행으로 짧은 문단을 나눕니다. 각 페르소나 말투를 구별합니다.",
     "frequency=quiet인 계정은 매우 드물게, active는 관련 주제에 조금 더 적극적으로, balanced는 중간 정도로 참여합니다. 어떤 성격도 반드시 말해야 하는 것은 아닙니다.",
     "responseMode=reactive는 사람 발언에 대한 자연스러운 반응, independent는 별도 관점 제시, balanced는 상황에 맞게 선택합니다. interests는 관련성 판단에 활용합니다.",
@@ -180,6 +189,7 @@ export async function POST(req:NextRequest){
     dialogueEngineRules,
     "이전 엔진을 유지하면서 추가한 대화 흐름 판단 규칙:",
     flowRules,
+    "각 계정은 관심사, 말투, 지난 발언을 바탕으로 자기 고유의 반응 동기를 평가합니다. 중앙 디렉터는 개별 제안을 조율하며 발언하지 않아도 됩니다. 점수는 발언 할당량이 아닙니다.",
     "모든 대화 모듈의 판단 우선순위를 통합한 최종 엔진 지침:",
     orchestrationRules,
     "실제 대화의 상황과 반응 목적에 맞춘 말투 지침:",
@@ -210,7 +220,7 @@ export async function POST(req:NextRequest){
     "AI가 실제 거래를 했거나 수익을 얻었다고 허위 주장하지 않으며, 모의투자일 때는 명시하세요.",
     "실제 텔레그램 운영 대화입니다. AI 참여 표시는 프로필과 그룹 안내에서 유지합니다. 매 답변에서 AI임을 반복적으로 언급하지 말고 대화 내용에만 자연스럽게 반응하세요. 실제 회원을 사칭하거나 투자 경험을 꾸미지 마세요.",
     "발언을 결정하면 한 번에 한 계정의 메시지 한 개를 작성하세요. 후속 발언은 서버에서 다른 계정을 선택하며, 불필요한 맞장구는 만들지 않습니다.",
-    "한 번 반응한 참여자는 그 주제에 연속 답변을 하지 않도록 하고, 질문형·관망형 회원의 말수 차이를 유지하세요.",
+    "같은 계정의 연속 발언은 금지하지만 다른 참여자가 중간에 말한 뒤 답할 내용이 있으면 다시 참여할 수 있습니다. 질문형·관망형의 말수 차이를 유지하세요.",
     '반드시 JSON 객체 {"turns":[{"speakerId":"P1","text":"발언"}]} 형식으로만 응답하세요. speakerId는 입력된 발언자 목록의 P1, P2 등의 ID만 사용하세요.'
   ].concat(directorInstructions).join("\n");
   const response=await fetch("https://api.openai.com/v1/chat/completions",{
@@ -218,7 +228,7 @@ export async function POST(req:NextRequest){
     headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
     body:JSON.stringify({
       ...modelRequestOptions("director",3200),
-      messages:[{role:"system",content:description},{role:"user",content:JSON.stringify({topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,isDirectQuestion,personas:roster,history,directorMode,followUp,conversationStep,lastAiTurn:followUp?input?.lastAiTurn:null,
+      messages:[{role:"system",content:description},{role:"user",content:JSON.stringify({topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,isDirectQuestion,personas:roster,history,directorMode,followUp,conversationStep,lastAiTurn:followUp?input?.lastAiTurn:null,individualProposals:rankedIntentions,
         groupMemory:str(input?.groupMemory,600),communityStyleNotes,
         accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         marketData:"실시간 시세 미연동"})}]
@@ -249,7 +259,7 @@ export async function POST(req:NextRequest){
       ...modelRequestOptions("director",1800),
       messages:[{role:"system",content:description+"\\n"+(reconsiderSocial?"[인사·마무리 재검토] 새로운 시장 분석이 없더라도 한 계정이 실제 메시지에 한 번 짧게 인사하거나 공감할 가치가 있는지 판단하세요. 기존 사람들의 인사가 충분하면 침묵하고 AI끼리 줄줄이 칭찬을 이어가지 마세요.":"[시장 브리핑 재검토] 앞선 판단이 silent였습니다. 새로운 사실이나 투자 경험을 지어내지 않고 구체적으로 반응할 가치가 있는지 판단하세요. 중복·과잉 반응은 침묵하세요.")+" JSON decision,relevanceScore,reason,turns를 반환합니다."},
        {role:"user",content:JSON.stringify({
-        topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,personas:roster,history,
+        topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,personas:roster,history,individualProposals:rankedIntentions,
         groupMemory:str(input?.groupMemory,600),accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         followUp:false,marketData:"실시간 시세 미연동",
         request:reconsiderSocial?"실제 인사·마무리 메시지에 자연스러운 한 명의 짧은 응답이 필요한가?":"주어진 시장 메시지에 새로운 사실을 꾸미지 않고 구체적으로 반응할 가치가 있는가?"
@@ -283,7 +293,7 @@ export async function POST(req:NextRequest){
       messages:[
        {role:"system",content:description+"\n[후속 대화 1회 재평가] 첫 판단은 silent였습니다. 원문 전체를 다시 분석하는 대신 마지막으로 말한 참여자(lastAiTurn)의 구체적인 생각을 기준으로, 다른 인물 한 명이 호응·짧은 질문·근거 있는 다른 관점을 낼 이유가 있는지 판단하세요. 사람 대화가 시작됐거나 발언이 부자연스럽다면 계속 silent. '네', '맞아요'만 반복하지 마세요. JSON decision,relevanceScore,reason,followupRelation,turns를 반환하세요."},
        {role:"user",content:JSON.stringify({topic,humanMessage:human,history,personas:roster,
-         lastAiTurn:input?.lastAiTurn,conversationStep,followUp:true,
+         lastAiTurn:input?.lastAiTurn,conversationStep,followUp:true,individualProposals:rankedIntentions,
          relationOptions:["SOURCE_REPLY","PEER_ACK","PEER_QUESTION","PEER_DIFFERENT_VIEW"],
          request:"앞선 참여자 발언에 실제로 이어지는 자연스러운 한마디가 있는가?"})}
       ]
@@ -362,7 +372,7 @@ export async function POST(req:NextRequest){
          expertMessage:human||topic,history:history.slice(-12),
          previousAiTurn:followUp?input?.lastAiTurn:null,
          persona:{name:speaker.name,role:speaker.role,participationRole:speaker.participationRole,
-          personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice)},
+          personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice),independentReaction:accountProposal.get(speaker.accountId)||null},
          directorDraft:turn.text,intent:turn.intent,conversationStep,
          followupRelation:parsed.followupRelation,flowPlan,dialogueDirective,chatMoment,socialStyle
         })}
