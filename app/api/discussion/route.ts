@@ -20,6 +20,7 @@ import {deliberateForPersonas,compactReactionProposals} from "../../../lib/perso
 import {assessMessageQuality} from "../../../lib/dialogue-quality";
 import {analyzeRelationship} from "../../../lib/conversation-relationships";
 import {compileDirectorPrompt,compileVoicePrompt} from "../../../lib/prompt-compiler-v5";
+import {classifyConversationEvent,shouldReconsiderEventSilence,eventReconsiderationInstruction} from "../../../lib/conversation-event-policy";
 import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,sensitivityMinScore} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
@@ -116,7 +117,8 @@ export async function POST(req:NextRequest){
   const flowPlan=planConversationFlow({root:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,followUp});
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
   const chatMoment=classifyChatMoment(human||topic,history.slice(-2).map(x=>x.text).join(" "));
-  const socialReplyEligible=shouldConsiderSocialReply({sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,kind:dialogueAnalysis.kind,moment:chatMoment,message:human||topic});
+  const eventPlan=classifyConversationEvent(human||topic);
+  const socialReplyEligible=shouldConsiderSocialReply({sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,kind:dialogueAnalysis.kind,moment:chatMoment,message:human||topic})||(!followUp&&runtimeSettings.sensitivityLevel<=5&&eventPlan.socialEngagement);
   // An explicit sign-off is not a market analysis requiring a synthetic
   // farewell. Respect genuine questions by classifying them before closing.
   if(directorMode&&dialogueDirective.priority==="LISTEN"&&!dialogueAnalysis.hasUnansweredQuestion&&!socialReplyEligible){
@@ -152,7 +154,7 @@ export async function POST(req:NextRequest){
    socialEligible:socialReplyEligible,riskMessage:dialogueAnalysis.kind==="risk",
    flowPhase:flowPlan.phase,relationshipState:relationshipPlan.state,
    relationshipHint:relationshipPlan.reason,allowedRelations:relationshipPlan.allowed,
-   isQuestion:isDirectQuestion
+   isQuestion:isDirectQuestion,eventKind:eventPlan.kind,eventGuidance:eventPlan.guidance,unverifiedClaim:eventPlan.requiresVerification
   });
   const response=await fetch("https://api.openai.com/v1/chat/completions",{
     method:"POST",
@@ -175,25 +177,27 @@ export async function POST(req:NextRequest){
   // The initial model regularly returns DIRECTOR_SILENT to substantive expert
   // briefings despite sensitivity 1-3. Perform one targeted SECOND evaluation,
   // never an automatic message, and retain the same safety and dedup filters.
+  const reconsiderEvent=shouldReconsiderEventSilence({plan:eventPlan,followUp,director:directorMode,sensitivityLevel:runtimeSettings.sensitivityLevel,
+   decision:parsed.decision,turnCount:Array.isArray(parsed.turns)?parsed.turns.length:0,message:human||topic});
   const reconsiderSocial=directorMode&&shouldReconsiderSocialSilence({
     sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,isSocial:socialReplyEligible,
     decision:parsed.decision,turnCount:Array.isArray(parsed.turns)?parsed.turns.length:0
   });
   if(shouldReconsiderSilent({director:directorMode,followUp,
     sensitivityLevel:runtimeSettings.sensitivityLevel,message:human||topic,
-    firstDecision:parsed.decision,firstTurns:Array.isArray(parsed.turns)?parsed.turns.length:0})||reconsiderSocial){
+    firstDecision:parsed.decision,firstTurns:Array.isArray(parsed.turns)?parsed.turns.length:0})||reconsiderSocial||reconsiderEvent){
    try{
     const second=await fetch("https://api.openai.com/v1/chat/completions",{
      method:"POST",
      headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},
      body:JSON.stringify({
       ...modelRequestOptions("director",1800),
-      messages:[{role:"system",content:description+"\\n"+(reconsiderSocial?"[인사·마무리 재검토] 새로운 시장 분석이 없더라도 한 계정이 실제 메시지에 한 번 짧게 인사하거나 공감할 가치가 있는지 판단하세요. 기존 사람들의 인사가 충분하면 침묵하고 AI끼리 줄줄이 칭찬을 이어가지 마세요.":"[시장 브리핑 재검토] 앞선 판단이 silent였습니다. 새로운 사실이나 투자 경험을 지어내지 않고 구체적으로 반응할 가치가 있는지 판단하세요. 중복·과잉 반응은 침묵하세요.")+" JSON decision,relevanceScore,reason,turns를 반환합니다."},
+      messages:[{role:"system",content:description+"\\n"+(reconsiderEvent?eventReconsiderationInstruction(eventPlan):reconsiderSocial?"[인사·마무리 재검토] 새로운 시장 분석이 없더라도 한 계정이 실제 메시지에 한 번 짧게 인사하거나 공감할 가치가 있는지 판단하세요. 기존 사람들의 인사가 충분하면 침묵하고 AI끼리 줄줄이 칭찬을 이어가지 마세요.":"[시장 브리핑 재검토] 앞선 판단이 silent였습니다. 새로운 사실이나 투자 경험을 지어내지 않고 구체적으로 반응할 가치가 있는지 판단하세요. 중복·과잉 반응은 침묵하세요.")+" JSON decision,relevanceScore,reason,turns를 반환합니다."},
        {role:"user",content:JSON.stringify({
         topic,humanMessage:human,dialogueAnalysis,flowPlan,dialogueDirective,personas:directorRoster,history,individualProposals:rankedIntentions,
         groupMemory:str(input?.groupMemory,600),accountPriorMessages:Array.isArray(input?.accountPriorMessages)?input.accountPriorMessages.slice(0,16):[],
         followUp:false,marketData:"실시간 시세 미연동",
-        request:reconsiderSocial?"실제 인사·마무리 메시지에 자연스러운 한 명의 짧은 응답이 필요한가?":"주어진 시장 메시지에 새로운 사실을 꾸미지 않고 구체적으로 반응할 가치가 있는가?"
+        request:reconsiderEvent?"이번 "+eventPlan.kind+" 글에 한 계정이 짧고 맥락 있는 반응을 할 가치가 있는가? 미확인 수익 숫자를 인증하지 마세요.":reconsiderSocial?"실제 인사·마무리 메시지에 자연스러운 한 명의 짧은 응답이 필요한가?":"주어진 시장 메시지에 새로운 사실을 꾸미지 않고 구체적으로 반응할 가치가 있는가?"
        })}]
      }),signal:AbortSignal.timeout(18000),cache:"no-store"
     });
@@ -292,7 +296,7 @@ export async function POST(req:NextRequest){
          name:speaker.name,role:speaker.participationRole,
          personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice),
          relationship:typeof parsed.followupRelation==="string"?parsed.followupRelation:null,
-         situation:chatMoment
+         situation:chatMoment,eventKind:eventPlan.kind,eventGuidance:eventPlan.guidance
         })},
         {role:"user",content:JSON.stringify({
          expertMessage:human||topic,history:history.slice(-12),
@@ -300,7 +304,7 @@ export async function POST(req:NextRequest){
          persona:{name:speaker.name,role:speaker.role,participationRole:speaker.participationRole,
           independentReaction:accountProposal.get(speaker.accountId)||null},
          directorDraft:turn.text,intent:turn.intent,conversationStep,
-         followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,chatMoment
+         followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,chatMoment,eventPlan
         })}
        ]
       }),signal:AbortSignal.timeout(24000),cache:"no-store"
@@ -359,7 +363,7 @@ export async function POST(req:NextRequest){
             {role:"user",content:JSON.stringify({expertMessage:human||topic,originalDraft:original,
               personaName:matching.name,personaPrompt:matching.prompt.slice(0,1500),
               voiceGuidance:personaVoicePrompt(matching,voice),lastEndings:history.slice(-6).map(x=>endingMarker(x.text)),lastRegisters:history.slice(-6).map(x=>endingRegister(x.text)),
-              recentMessages:history.slice(-5),chatMoment})}
+              recentMessages:history.slice(-5),chatMoment,eventPlan})}
           ]
         }),signal:AbortSignal.timeout(12000),cache:"no-store"
       });
@@ -397,7 +401,7 @@ export async function POST(req:NextRequest){
     const intent=str(reply.intent,40);
     const safeIntent=["INFORM","QUESTION","CLARIFY","AGREE_WITH_REASON","DISAGREE_WITH_REASON","ANSWER","ACKNOWLEDGE"].includes(intent)?intent:"ANSWER";
     const quality=assessMessageQuality({
-     text:message,topic:human||topic,
+     text:message,topic:human||topic,eventKind:eventPlan.kind,
      previousAiText:followUp?str(input?.lastAiTurn?.text,600):undefined,
      recentTexts,role:matching.participationRole==="expert"?"expert":"member",
      followUp,intent:safeIntent,motivation:accountProposal.get(matching.accountId)?.motive
