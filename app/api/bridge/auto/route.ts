@@ -245,7 +245,7 @@ export async function GET(req:NextRequest){
   const selected=first?focusSpeakers.find(p=>p.id===first.speakerId):undefined;
   const relationLabels:Record<string,string>={
     SOURCE_REPLY:"전문가 원문 반응",PEER_ACK:"직전 의견 호응",
-    PEER_QUESTION:"직전 의견 되묻기",PEER_DIFFERENT_VIEW:"직전 의견 다른 관점"
+    PEER_QUESTION:"직전 의견 되묻기",PEER_ANSWER:"직전 질문 답변",PEER_DIFFERENT_VIEW:"직전 의견 다른 관점"
   };
   const label=task==="followup"?relationLabels[String(value.followupRelation||"")]||"후속 의견":"";
   const flowTag=/^(OPEN|DEVELOP|REVISIT|SHIFT|CLOSE)$/.test(String(value.flowPhase))?"["+value.flowPhase+"] ":"";
