@@ -12,7 +12,7 @@ export type ConversationSettings={
  sensitivityLevel:number;
 };
 export const DEFAULT_CONVERSATION_SETTINGS:ConversationSettings={
- minReplies:0,maxReplies:2,timingMode:"auto",
+ minReplies:3,maxReplies:4,timingMode:"auto",
  fixedDelaySeconds:25,autoMinSeconds:12,autoMaxSeconds:45,
  observeSeconds:10,expirySeconds:180,groupCooldownSeconds:60,
  allowFollowups:true,sensitivityLevel:5
