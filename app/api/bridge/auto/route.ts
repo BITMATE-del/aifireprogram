@@ -16,7 +16,7 @@ type Persona={id:string;name:string;role:string;style:string;risk:number;frequen
 type Speaker=Persona&{id:string;accountId:string;participationRole:"member"|"expert"|"observer"};
 type Inbox={id:string;message_id:string;body:string;observed_at:string};
 type Conversation={id:string;root_inbox_id:string;last_human_inbox_id:string;turn_count:number;last_outbox_id:string|null;status:string;next_decision_at:string};
-type Generated={mode?:string;decision?:string;decisionReason?:string;flowPhase?:string;flowTarget?:string;followupRelation?:string|null;memorySummary?:string;error?:string;turns?:{speakerId:string;text:string;intent?:string}[]};
+type Generated={mode?:string;decision?:string;decisionReason?:string;quality?:{score?:number;pass?:boolean;flags?:string[];contextConnected?:boolean;personaDistinct?:boolean}|null;flowPhase?:string;flowTarget?:string;followupRelation?:string|null;memorySummary?:string;error?:string;turns?:{speakerId:string;text:string;intent?:string}[]};
 
 async function audit(db:Awaited<ReturnType<typeof autoDb>>,chatId:string,sessionId:string,step:number,decision:string,reason:string,account?:string){
  await db.query(`INSERT INTO moment_conversation_decisions(chat_id,session_id,turn_step,decision,reason,selected_account)
@@ -249,7 +249,8 @@ export async function GET(req:NextRequest){
   };
   const label=task==="followup"?relationLabels[String(value.followupRelation||"")]||"후속 의견":"";
   const flowTag=/^(OPEN|DEVELOP|REVISIT|SHIFT|CLOSE)$/.test(String(value.flowPhase))?"["+value.flowPhase+"] ":"";
-  const reason=flowTag+(label?"["+label+"] ":"")+(value.decisionReason||"추가 발언 불필요");
+  const quality=value.quality&&Number.isFinite(value.quality.score)?"[대화품질 "+Math.max(0,Math.min(100,Math.round(Number(value.quality.score))))+"점] ":"";
+  const reason=flowTag+quality+(label?"["+label+"] ":"")+(value.decisionReason||"추가 발언 불필요");
   const auditedReason=reason.slice(0,200);
   const c=await db.connect();
   try{
