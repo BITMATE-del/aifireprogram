@@ -204,7 +204,19 @@ export async function GET(req:NextRequest){
   const candidates=eligibleConversationCandidates(speakers,lastSpoke,lastAccount,Date.now(),step)
    .filter(p=>allowBoundedReturn||!spoken.has(p.accountId));
   if(!candidates.length){
-   await audit(db,chatId,session.id,step,"END","발언 가능한 다른 계정이 없거나 휴식 간격 미충족");
+   // Wait for a fresh eligible voice after the last acknowledged AI turn.
+   // This is a bounded retry, not a forced conversation.
+   if(task==="followup"){
+    const retry=await db.query(`UPDATE moment_conversation_sessions
+      SET status='waiting',next_decision_at=now()+interval '15 seconds',updated_at=now()
+      WHERE id=$1 AND status='deciding' AND created_at>now()-interval '8 minutes'
+      RETURNING id`,[session.id]);
+    if(retry.rowCount){
+     await markPoll(db,chatId,"waiting_eligible_speaker");
+     return respond({active:true,idle:"waiting_eligible_speaker",conversationStep:step});
+    }
+   }
+   await audit(db,chatId,session.id,step,"END","후속 참여자가 없거나 참여 대기 시간이 만료됐습니다");
    await markPoll(db,chatId,"no_eligible_candidates");
    await db.query("UPDATE moment_conversation_sessions SET status='ended',updated_at=now() WHERE id=$1 AND status='deciding'",[session.id]);
    return respond({active:true,decision:"END"});
