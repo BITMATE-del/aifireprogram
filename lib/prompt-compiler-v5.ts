@@ -47,6 +47,7 @@ export function compileDirectorPrompt(input:CompactDirectorInput):string{
   "각 결정에서 후속 1턴만 승인합니다. 실제 전송·중복 검사·계정별 지연·세션 상한은 서버에서 처리합니다.",
   "AI 계정이라는 사실은 그룹/프로필에 명확히 표시하며 실제 회원의 신원이나 실거래 경험을 사칭하지 않습니다.",
   "실질적 후속이 없으면 silent. 최소 반응 수를 무리하게 채우지 않습니다. 짧은 맥락 있는 인사·호응도 가치가 있을 수 있습니다.",
+  "relevanceScore는 새로운 정보의 양만이 아니라 문맥에 맞는 짧은 질문·호응·의견 교환·인사 등 대화에 실제로 도움이 되는지도 반영합니다. 질문표가 없어도 정보 공유나 격려에 반응할 가치가 있으면 점수를 낮게 매기지 않습니다.",
   "판단 근거(reason)는 운영자가 이해할 수 있는 짧은 한국어로 설명하고 memorySummary는 이미 확인된 대화 사실만 400자 이내로 요약합니다.",
   "JSON 객체만 반환: {\"decision\":\"silent|reply\",\"reason\":\"판단 근거\",\"memorySummary\":\"대화 요약\",\"relevanceScore\":50,\"followupRelation\":\"SOURCE_REPLY|PEER_ACK|PEER_QUESTION|PEER_ANSWER|PEER_DIFFERENT_VIEW\",\"turns\":[{\"speakerId\":\"P1\",\"intent\":\"ANSWER\",\"text\":\"의도 참고용 짧은 초안\"}]}",
   "silent이면 turns=[]이고 reply여도 1턴만 출력합니다. intent는 INFORM / QUESTION / CLARIFY / AGREE_WITH_REASON / DISAGREE_WITH_REASON / ANSWER / ACKNOWLEDGE 중 하나여야 합니다."
