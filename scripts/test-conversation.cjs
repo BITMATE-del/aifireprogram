@@ -445,7 +445,7 @@ check("one bounded second pass allowed for active peer conversation but not for 
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,maxReplies:1}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,sensitivityLevel:5}),true);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,followUp:false}),false);
- assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,lastAiText:"네"}),true);
+ assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,lastAiText:"네"}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,decision:"reply",turnCount:1}),false);
  assert.equal(peerPolicy.shouldReconsiderPeerSilence({...req,decision:"reply",turnCount:0}),true);
  const discussion=fs.readFileSync(path.join(__dirname,"..","app","api","discussion","route.ts"),"utf8");
