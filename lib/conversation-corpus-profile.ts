@@ -1,7 +1,9 @@
 /**
  * Source-derived conversation patterns from the uploaded Telegram HTML exports.
- * Source: messages.html (391 visible text entries, median 37 chars, ~62% <65)
- * and messages2(1).html (977 entries, median 58 chars, ~52% <65).
+ * Source: messages.html (391 visible text entries): 189 non-presenter
+ * messages, median 7 chars; excluding exactly "단타"/"익절" (131 entries),
+ * median 12 chars, ~98% below 65 chars. Overall median is 37 chars.
+ * messages2(1).html: 977 text entries, 58-char overall median.
  * The first is multi-participant; the second is predominantly presenter posts.
  *
  * These are length/rhythm priors, not phrases to copy, proof of independent
@@ -9,11 +11,11 @@
  */
 export const CORPUS_BEHAVIOR_PROFILE={
  version:"telegram-user-corpus-2026-12-02-v1",
- memberMedianChars:37,
+ memberMedianChars:12,
  presenterMedianChars:58,
- memberUnder65Rate:0.62,
+ memberUnder65Rate:0.98,
  presenterUnder65Rate:0.52,
- memberPreferredRange:[6,48] as const,
+ memberPreferredRange:[3,40] as const,
  memberLongReplySoftLimit:90,
  minMeaningfulContextChars:2,
  dynamics:[
@@ -25,7 +27,7 @@ export const CORPUS_BEHAVIOR_PROFILE={
 };
 export function conversationalLengthHint(role:"member"|"expert"):string{
  return role==="member"
-  ?"실제 제공된 다인원 텔레그램 자료의 참여자 메시지 중앙값은 약 37자입니다. 대체로 6~48자 안팎의 한두 문장 또는 짧은 한마디를 선호하고, 상황이 필요하면 더 길게 쓰세요. 질문·정보 요약·감사 표현을 억지로 보태지 않습니다."
+  ?"실제 제공된 다인원 텔레그램 자료의 참여자 메시지 반복 단답을 제외한 중앙값도 약 12자입니다. 대체로 3~40자의 짧은 한마디나 한 문장를 선호하고, 상황이 필요하면 더 길게 쓰세요. 질문·정보 요약·감사 표현을 억지로 보태지 않습니다."
   :"전문가 발표는 길어도 되지만, 일반 참여자의 가벼운 반응을 똑같은 보고서체로 만들지 않습니다.";
 }
 export function conversationRhythmHint(followUp:boolean):string{
