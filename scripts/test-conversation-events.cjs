@@ -73,7 +73,7 @@ check("runtime uses new event path for Sol, Luna and replay, without altering Te
  for(const token of ["const eventPlan=classifyConversationEvent(","shouldReconsiderEventSilence(",
    "eventReconsiderationInstruction(eventPlan)","eventKind:eventPlan.kind",
    "eventGuidance:eventPlan.guidance","eventKind:eventPlan.kind,",
-   "eventKind:eventPlan.kind,followUp"]) assert.ok(s.includes(token),"Missing "+token);
+   "shouldReconsiderPeerSilence("]) assert.ok(s.includes(token),"Missing "+token);
  const bridge=fs.readFileSync(path.join(root,"app/api/bridge/auto/route.ts"),"utf8");
  assert.ok(bridge.includes("source_type='auto'"));
 });
