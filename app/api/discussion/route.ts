@@ -4,24 +4,23 @@ import {modelRequestOptions,routedModel,recordModelCompletion} from "../../../li
 import {checkAiBudget} from "../../../lib/ai-budget";
 import {isAllowedGroup,bridgeDatabase} from "../../../lib/group-bridge";
 import {workspaceKeyForChat,tenantOwnerForChat} from "../../../lib/tenant-workspace";
-import {MASTER_SYSTEM_RULES,parseMasterPrompt} from "../../../lib/master-persona";
-import {effectiveMasterPrompt} from "../../../lib/master-detailed";
+import {parseMasterPrompt} from "../../../lib/master-persona";
 import {shouldReconsiderSilent} from "../../../lib/director-response-policy";
-import {GROUP_CHAT_STYLE_RULES,normalizeChatReply} from "../../../lib/chat-presentation";
-import {RECEIVER_VOICE_RULES,isPresenterVoiceForMember} from "../../../lib/receiver-voice";
-import {FOLLOWUP_RELATION_GUIDANCE,isFollowupRelation,followupIsSubstantive} from "../../../lib/followup-dialogue";
-import {analyzeDialogue,buildTelegramDialogueInstructions} from "../../../lib/telegram-dialogue-engine";
-import {planConversationFlow,flowInstructions} from "../../../lib/conversation-flow-planner";
-import {assembleDialogueDirective,directivePrompt} from "../../../lib/dialogue-orchestrator-v3";
-import {peerSensitivityThreshold,shouldReconsiderPeerSilence,PEER_DIALOGUE_RULES} from "../../../lib/peer-continuation-policy";
+import {normalizeChatReply} from "../../../lib/chat-presentation";
+import {isPresenterVoiceForMember} from "../../../lib/receiver-voice";
+import {isFollowupRelation,followupIsSubstantive} from "../../../lib/followup-dialogue";
+import {analyzeDialogue} from "../../../lib/telegram-dialogue-engine";
+import {planConversationFlow} from "../../../lib/conversation-flow-planner";
+import {assembleDialogueDirective} from "../../../lib/dialogue-orchestrator-v3";
+import {peerSensitivityThreshold,shouldReconsiderPeerSilence} from "../../../lib/peer-continuation-policy";
 import {voiceProfileFor,personaVoicePrompt,voiceCollision,endingMarker,endingRegister} from "../../../lib/persona-voice-fingerprint";
-import {classifyChatMoment,chatMomentPrompt} from "../../../lib/conversation-moment";
-import {shouldConsiderSocialReply,shouldReconsiderSocialSilence,SOCIAL_DECISION_RULES} from "../../../lib/social-reaction-policy";
+import {classifyChatMoment} from "../../../lib/conversation-moment";
+import {shouldConsiderSocialReply,shouldReconsiderSocialSilence} from "../../../lib/social-reaction-policy";
 import {deliberateForPersonas,compactReactionProposals} from "../../../lib/persona-deliberation";
 import {assessMessageQuality} from "../../../lib/dialogue-quality";
 import {analyzeRelationship} from "../../../lib/conversation-relationships";
 import {compileDirectorPrompt,compileVoicePrompt} from "../../../lib/prompt-compiler-v5";
-import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,SENSITIVITY_LABELS,sensitivityMinScore,passesSensitivity} from "../../../lib/conversation-settings";
+import {normalizeConversationSettings,DEFAULT_CONVERSATION_SETTINGS,sensitivityMinScore} from "../../../lib/conversation-settings";
 export const runtime="nodejs";
 type Persona={id:string;name:string;role:string;style:string;risk:number;accountId:string;participationRole:"member"|"expert"|"observer";frequency:"quiet"|"balanced"|"active";responseMode:"reactive"|"balanced"|"independent";interests:string;prompt:string};
 type Turn={speakerId:string;speaker:string;text:string};
@@ -115,12 +114,9 @@ export async function POST(req:NextRequest){
   const realHumanHistory=history.filter(h=>!aiSpeakerIds.has(h.speaker));
   const dialogueAnalysis=analyzeDialogue(human||topic,realHumanHistory,false);
   const flowPlan=planConversationFlow({root:human||topic,history,lastAiTurn:followUp?input?.lastAiTurn:null,followUp});
-  const flowRules=flowInstructions(flowPlan);
   const dialogueDirective=assembleDialogueDirective(dialogueAnalysis,flowPlan,runtimeSettings,followUp);
   const chatMoment=classifyChatMoment(human||topic,history.slice(-2).map(x=>x.text).join(" "));
-  const socialStyle=chatMomentPrompt(chatMoment);
   const socialReplyEligible=shouldConsiderSocialReply({sensitivityLevel:runtimeSettings.sensitivityLevel,followUp,kind:dialogueAnalysis.kind,moment:chatMoment,message:human||topic});
-  const orchestrationRules=directivePrompt(dialogueDirective);
   // An explicit sign-off is not a market analysis requiring a synthetic
   // farewell. Respect genuine questions by classifying them before closing.
   if(directorMode&&dialogueDirective.priority==="LISTEN"&&!dialogueAnalysis.hasUnansweredQuestion&&!socialReplyEligible){
@@ -130,7 +126,6 @@ export async function POST(req:NextRequest){
     memorySummary:""},{headers:{"Cache-Control":"no-store"}});
   }
 
-  const dialogueEngineRules=buildTelegramDialogueInstructions(dialogueAnalysis);
   const voices=speakers.map(p=>voiceProfileFor(p));
   const roster=speakers.map((p,i)=>({speakerId:"P"+(i+1),name:p.name,role:p.role,style:p.style,risk:p.risk,
     participationRole:p.participationRole,frequency:p.frequency,responseMode:p.responseMode,interests:p.interests,personalPrompt:p.prompt,voiceGuidance:personaVoicePrompt(p,voices[i]),activity:p.participationRole==="expert"?"정보가 꼭 필요할 때만":"대화 가치가 있을 때만"}));
@@ -303,9 +298,9 @@ export async function POST(req:NextRequest){
          expertMessage:human||topic,history:history.slice(-12),
          previousAiTurn:followUp?input?.lastAiTurn:null,
          persona:{name:speaker.name,role:speaker.role,participationRole:speaker.participationRole,
-          personalPrompt:speaker.prompt,voiceGuidance:personaVoicePrompt(speaker,voice),independentReaction:accountProposal.get(speaker.accountId)||null},
+          independentReaction:accountProposal.get(speaker.accountId)||null},
          directorDraft:turn.text,intent:turn.intent,conversationStep,
-         followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,dialogueDirective,chatMoment,socialStyle
+         followupRelation:parsed.followupRelation,relationshipPlan,flowPlan,chatMoment
         })}
        ]
       }),signal:AbortSignal.timeout(24000),cache:"no-store"
