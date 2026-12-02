@@ -158,6 +158,11 @@ export default function TenantPage(){
      </div>}
      {!groups.length&&<p style={{color:"#64786b"}}>그룹 배정부터 진행하세요.</p>}
     </section>
+    <section style={panel}>
+     <h2 style={{fontSize:19,marginTop:0}}>대화 엔진 학습·개선 탐색</h2>
+     <p style={{color:"#657c70"}}>최근 대화 기록에서 반복되는 침묵, 1턴 종료, 품질 검수와 전송 실패를 분석해 개선 후보를 보고합니다. 운영 설정은 자동으로 변경하지 않습니다.</p>
+     <a href="/tenant/learning" style={{...button,display:"inline-block",textDecoration:"none",background:"#176e51",color:"#fff"}}>개선점 탐색 및 보고서 보기</a>
+    </section>
     {groupId&&data.activity&&<section style={panel}>
      <h2 style={{fontSize:19}}>최근 텔레그램 대화 및 AI 판단</h2>
      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:18}}>
